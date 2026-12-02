@@ -1,16 +1,7 @@
-#!/bin/bash
+#!/bin/bash -e
 
 ## Copyright (C) 2012 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
 ## See the file COPYING for copying conditions.
-
-set -x
-set -o errexit
-set -o nounset
-set -o pipefail
-set -o errtrace
-shopt -s inherit_errexit
-shopt -s shift_verbose
-export LC_ALL=C
 
 true "INFO: Currently running script: ${BASH_SOURCE[0]} $*"
 
@@ -39,6 +30,15 @@ source "${derivative_maker_source_code_dir}/packages/kicksecure/helper-scripts/u
 source "${derivative_maker_source_code_dir}/packages/kicksecure/helper-scripts/usr/libexec/helper-scripts/parallel.bsh"
 source "${derivative_maker_source_code_dir}/packages/kicksecure/genmkfile/usr/share/genmkfile/make-helper-one.bsh"
 source "${MYDIR}/../libexec/developer-meta-files/spdx-reuse.bsh"
+
+## provides was_executed -- source-able guard so a dist-ai test can source this file
+## and call its functions without auto-running it. Guard on the POSTCONDITION (function
+## defined), not the source exit status.
+source "${derivative_maker_source_code_dir}/packages/kicksecure/helper-scripts/usr/libexec/helper-scripts/check_runtime.bsh" || true
+if ! declare -F was_executed >/dev/null; then
+   printf '%s\n' "$0: ERROR: cannot source check_runtime.bsh!" >&2
+   exit 1
+fi
 
 log_level=info
 
@@ -3241,7 +3241,24 @@ verify_release_tags() {
 }
 
 main() {
+   ## Strict mode lives here (not column 0) so the file is source-able; the whole
+   ## run is still strict + xtrace-traced, same as before.
+   set -x
+   set -o errexit
+   set -o nounset
+   set -o pipefail
+   set -o errtrace
+   shopt -s inherit_errexit
+   shopt -s shift_verbose
+   export LC_ALL=C
+
    local post_run_hook repo_path
+
+   ## Init sequence that formerly ran column-0 before main; moved in so it runs only
+   ## on execution (not on a test's source) and under the same strict mode.
+   check_prerequisites "$@"
+   prepare_system
+   show_debug_variable_info
 
    parse_args "$@"
    batch_meta_dry_run="${parsed_dry_run}"
@@ -3370,10 +3387,8 @@ declare -A -g git_pid_label=()
 declare -A -g merge_file_reset_list=()
 post_run_hook_list=( 'wait_for_git_processes' )
 
-## Initialization and launch
-check_prerequisites "$@"
-prepare_system
-show_debug_variable_info
-main "$@"
-
-true "END: $0"
+## Only auto-run when executed, not when sourced (dist-ai tests source this file).
+if was_executed "${BASH_SOURCE[0]}"; then
+   main "$@"
+   true "END: $0"
+fi
