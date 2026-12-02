@@ -160,14 +160,31 @@ mkfs.fat -F 32 \
 ## errexit/pipefail, so a failed enumeration would silently rebuild an EMPTY root
 ## that dd then writes over the real partition -- the same silent-strip failure
 ## mode guarded for the extraction above. Redirecting into a file lets the
-## subshell's exit status reach the parent, so 'if !' aborts on a failed listing.
+## subshell's exit status reach the parent.
+##
+## The status is captured EXPLICITLY ('... >|file || rc=$?'), NOT tested with
+## 'if ! ( ... ) >file': a redirection-OPEN failure (noclobber over the existing
+## mktemp file, EROFS, ENOSPC, EISDIR) makes bash fail the command WITHOUT
+## applying the '!', so the 'if' would skip 'die' and fall through to an empty
+## listing and a dd wipe -- the very silent-strip this guards. '>|' overrides
+## noclobber so writing our own temp file always succeeds; a genuine open failure
+## still yields a non-zero rc and aborts.
+##
+## "CDPATH='' cd": with CDPATH set (e.g. '.') and a relative TMPDIR, 'cd' prints
+## the resolved path to stdout, which '>|file' would capture and prepend to the
+## first NUL record. Clearing CDPATH for the cd keeps the listing clean.
+##
 ## NUL-delimited so a name with a leading/trailing space or newline survives
 ## verbatim into mmd/mcopy; an empty listing yields zero iterations (a flat FAT
 ## legitimately has no subdirectories).
-if ! ( cd -- "${staging}" && find . -mindepth 1 -type d -print0 | LC_ALL=C sort -z ) >"${dir_list}"; then
+dir_list_rc=0
+( CDPATH='' cd -- "${staging}" && find . -mindepth 1 -type d -print0 | LC_ALL=C sort -z ) >|"${dir_list}" || dir_list_rc=$?
+if [ "${dir_list_rc}" -ne 0 ]; then
    die 1 "failed to enumerate directories under the staging tree; refusing to overwrite ${fat_device}."
 fi
-if ! ( cd -- "${staging}" && find . -mindepth 1 -type f -print0 | LC_ALL=C sort -z ) >"${file_list}"; then
+file_list_rc=0
+( CDPATH='' cd -- "${staging}" && find . -mindepth 1 -type f -print0 | LC_ALL=C sort -z ) >|"${file_list}" || file_list_rc=$?
+if [ "${file_list_rc}" -ne 0 ]; then
    die 1 "failed to enumerate files under the staging tree; refusing to overwrite ${fat_device}."
 fi
 
