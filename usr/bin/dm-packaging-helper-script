@@ -20,9 +20,6 @@ else
    derivative_maker_source_code_dir="$(cd -- "${MYDIR}" && cd -- "../../../../../" && pwd)"
 fi
 
-## required by: make-helper-one.bsh
-cd -- "${derivative_maker_source_code_dir}"
-
 source "${derivative_maker_source_code_dir}/packages/kicksecure/helper-scripts/usr/libexec/helper-scripts/get_colors.sh"
 source "${derivative_maker_source_code_dir}/packages/kicksecure/helper-scripts/usr/libexec/helper-scripts/has.bsh"
 source "${derivative_maker_source_code_dir}/packages/kicksecure/helper-scripts/usr/libexec/helper-scripts/log_run_die.sh"
@@ -38,6 +35,19 @@ source "${derivative_maker_source_code_dir}/packages/kicksecure/helper-scripts/u
 if ! declare -F was_executed >/dev/null; then
    printf '%s\n' "$0: ERROR: cannot source check_runtime.bsh!" >&2
    exit 1
+fi
+
+## Strict mode on the EXECUTED path only (was_executed) so a dist-ai test that SOURCES
+## this file does not inherit it. Guards the remaining top-level setup below (which a
+## bare '#!/bin/bash -e' shebang does not cover under 'bash script'); main() re-asserts
+## strict for a direct main() caller.
+if was_executed "${BASH_SOURCE[0]}"; then
+   set -o errexit
+   set -o nounset
+   set -o pipefail
+   set -o errtrace
+   shopt -s inherit_errexit
+   shopt -s shift_verbose
 fi
 
 log_level=info
@@ -3254,8 +3264,10 @@ main() {
 
    local post_run_hook repo_path
 
-   ## Init sequence that formerly ran column-0 before main; moved in so it runs only
-   ## on execution (not on a test's source) and under the same strict mode.
+   ## Init runs inside main (not column 0) so it executes only on run, not on a test's
+   ## source, under strict mode. cd into the tree here (was a top-level call): nothing at
+   ## source time needs it, and sourcing must not change a test's working directory.
+   cd -- "${derivative_maker_source_code_dir}"
    check_prerequisites "$@"
    prepare_system
    show_debug_variable_info
