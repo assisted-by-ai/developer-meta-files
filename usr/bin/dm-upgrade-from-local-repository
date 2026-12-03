@@ -20,13 +20,13 @@ dmf_libexec_dir="${MYDIR}/../libexec/developer-meta-files"
 
 # shellcheck source=../libexec/developer-meta-files/source-tree-lib.bsh
 source "${dmf_libexec_dir}/source-tree-lib.bsh"
-derivative_maker_source_tree_resolve "${MYDIR}" || exit 1
-
-## cd only AFTER source-tree-lib.bsh captured the invocation pwd (${PWD} at source
-## time) and resolution ran. A cd to ${MYDIR} (/usr/bin for the installed copy)
-## before that capture would record the wrong invocation dir and lose a caller's
-## checkout when no override is set. Do NOT move this cd above the source.
+## 'cd' before derivative_maker_source_tree_resolve is fine: ${MYDIR} is absolute and
+## the resolver reads the pwd CAPTURED at source time, not the current one. The one
+## constraint is to keep the 'cd' AFTER the source above -- source-tree-lib.bsh
+## captures ${PWD} (the invocation dir) at source time, so a cd before it records the
+## wrong dir and loses a caller's checkout.
 cd -- "${MYDIR}"
+derivative_maker_source_tree_resolve "${MYDIR}" || exit 1
 
 source "${derivative_maker_source_code_dir}/help-steps/pre"
 source "${derivative_maker_source_code_dir}/help-steps/variables"

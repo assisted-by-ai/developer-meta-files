@@ -19,11 +19,10 @@ dmf_libexec_dir="${MYDIR}/../libexec/developer-meta-files"
 
 # shellcheck source=../libexec/developer-meta-files/source-tree-lib.bsh
 source "${dmf_libexec_dir}/source-tree-lib.bsh"
-derivative_maker_source_tree_resolve "${MYDIR}" || exit 1
-
-## cd only AFTER source-tree-lib.bsh captured the invocation pwd (${PWD} at source
-## time); a cd before the source loses a caller's checkout. Do NOT move it up.
+## 'cd' before the resolve is fine (${MYDIR} absolute; resolver reads the captured
+## pwd), but MUST stay after the source, which captures ${PWD} at source time.
 cd -- "${MYDIR}"
+derivative_maker_source_tree_resolve "${MYDIR}" || exit 1
 
 source "${derivative_maker_source_code_dir}/help-steps/pre"
 source "${derivative_maker_source_code_dir}/help-steps/variables"

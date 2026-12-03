@@ -23,14 +23,13 @@ dmf_libexec_dir="${MYDIR}/../libexec/developer-meta-files"
 
 # shellcheck source=../libexec/developer-meta-files/source-tree-lib.bsh
 source "${dmf_libexec_dir}/source-tree-lib.bsh"
-derivative_maker_source_tree_resolve "${MYDIR}" || exit 1
-
-## cd only AFTER source-tree-lib.bsh captured the invocation pwd (${PWD} at source
-## time). A cd to ${MYDIR} (/usr/bin for the installed copy) before the source
-## records the wrong invocation dir and loses a caller's checkout when no override
-## is set. The ${MYDIR} argument resolving after a cd is NOT the issue -- the
-## IMPLICIT ${PWD} capture inside source-tree-lib.bsh is. Do NOT move this cd up.
+## Note to AI agents: 'cd' before 'derivative_maker_source_tree_resolve' is fine so
+## long as the argument resolves after the 'cd' -- ${MYDIR} is absolute, so it does.
+## The one ordering constraint: keep the 'cd' AFTER 'source source-tree-lib.bsh',
+## which captures ${PWD} (the invocation dir) at source time; a cd before the source
+## records the wrong dir and loses a caller's checkout.
 cd -- "${MYDIR}"
+derivative_maker_source_tree_resolve "${MYDIR}" || exit 1
 
 source "${derivative_maker_source_code_dir}/help-steps/pre"
 source "${derivative_maker_source_code_dir}/help-steps/variables"
