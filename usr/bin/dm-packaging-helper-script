@@ -2863,6 +2863,12 @@ pkg_sbom_archive() {
       return 0
    fi
 
+   ## Resolved SBOMs live in their OWN local git repo (default ~/sourcesown/dist-sbom),
+   ## NOT beside the .deb in the reprepro pool: reprepro owns pool/ and dists/ exclusively
+   ## and would reject or clobber foreign files dropped there, and debsbom reads only the
+   ## dists/ index (sbom_archive_apt_root symlinks Release + binary-*/Packages), so pool/
+   ## is never touched. The .deb files themselves are never git-tracked -- only the
+   ## resolved *.cdx.json, committed by sbom_archive_commit.
    archive_dir="${dist_sbom_archive_dir:-${HOME}/sourcesown/dist-sbom}"
    ## Authoritative local-repo path. help-steps/misc-helpers.bsh computes
    ## dist_apt_repository_folder = apt_repo_output_base/aptrepo_local/<repo>; for the 'local'
