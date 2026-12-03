@@ -199,12 +199,23 @@ userns-INDEPENDENT and always applies. The filesystem/kernel directives are NOT:
 - Implicit PrivateUsers for user units is systemd v254+ (`exec_invoke` ->
   `exec_context_need_unprivileged_private_users`, src/core/exec-invoke.c). v252 (bookworm)
   does NOT do it, so these directives were silent no-ops in a user unit there.
-- When unprivileged userns is unavailable the self-bind-remount options are GRACEFULLY
-  SKIPPED, not failed (systemd.exec(5): "many of these sandboxing features are gracefully
-  turned off on systems where the underlying" mechanism is missing; src/core/namespace.c
-  returns -ENOANO and `insist_on_sandboxing()` is false -> continue). So a restricted guest
-  gets a SILENT no-op, a false-hardening-claim risk, not a crash. `ProtectProc=` is
-  unsupported entirely in per-user instances.
+- When unprivileged userns is unavailable the mount-REMOUNT part gracefully skips
+  (systemd.exec(5): "many of these sandboxing features are gracefully turned off on systems
+  where the underlying" mechanism is missing; src/core/namespace.c returns -ENOANO,
+  `insist_on_sandboxing()` false -> continue, logged "Failed to set up user namespacing ...
+  ignoring"). BUT graceful-skip does NOT extend to a unit that ALSO carries
+  capability-reducing directives (`ProtectClock=` drops CAP_SYS_TIME/CAP_WAKE_ALARM,
+  `ProtectKernelModules=` CAP_SYS_MODULE, `ProtectKernelLogs=` CAP_SYSLOG, ...): a mount
+  directive forces PrivateUsers=self, which commits the exec to the privileged-in-userns
+  branch; the userns then fails under restriction, but the committed capability-bounding-set
+  drop (PR_CAPBSET_DROP, needs CAP_SETPCAP) runs as a truly unprivileged process -> EPERM ->
+  "Failed to drop capabilities" -> step CAPABILITIES -> the service exits 218/CAPABILITIES,
+  and a `Restart=always` unit auto-restart-loops. MEASURED (trixie, systemd 257,
+  `user.max_user_namespaces=0`): the EXACT msgcollector-gui block on a `/bin/true` oneshot
+  fails 218/CAPABILITIES; each class ALONE (mount-only, cap-reducing-only, W^X-only) starts
+  fine -- only the COMBINATION is fatal. So a unit combining mount + Protect*-capability
+  directives does NOT degrade to a silent no-op on a userns-restricted guest: it HARD-FAILS
+  to start. `ProtectProc=` is unsupported entirely in per-user instances.
 - `systemd-nsresourced`/`systemd-mountfsd` (v256+, NEWS) delegate a UID/GID RANGE, but the
   unprivileged client still creates the userns itself -- they do NOT bypass a userns
   restriction (`kernel.unprivileged_userns_clone=0`, `user.max_user_namespaces=0`, or
@@ -223,9 +234,14 @@ directive the payload stays in the init userns and `/usr` is merely permission-d
 `systemd-analyze --user security` does NOT reflect the implicit PrivateUsers (it reads the
 static config), only the runtime `uid_map` does.
 
-- To make the dependency FAIL-LOUD instead of a silent no-op on a userns-restricted guest,
-  set `PrivateUsers=yes` explicitly (self-map is already what runs, so no GUI change where
-  userns is available). Tradeoff: a restricted guest then FAILS the unit (a `Restart=always`
-  GUI message daemon restart-loops, no messages) instead of degrading to W^X-only -- so it
-  is left IMPLICIT on msgcollector-gui.service (userns is a Kicksecure default); revisit if a
-  flavor restricts userns.
+- On a userns-restricted guest a unit combining mount + capability directives does NOT
+  silently degrade to W^X-only: it HARD-FAILS (218/CAPABILITIES, restart-loop), whether
+  `PrivateUsers=` is implicit or explicit -- the mount directives force the userns attempt
+  regardless, and the combined capability drop then fails (the CAPABILITIES chain above). So
+  leaving `PrivateUsers=` implicit buys NO graceful degradation, and `PrivateUsers=yes`
+  explicit does NOT change the failure. This block is acceptable ONLY because Kicksecure
+  ships unprivileged userns ENABLED on every supported flavor (above), where it ENFORCES. A
+  flavor that restricts userns MUST strip the mount+capability block from
+  msgcollector-gui.service (and any `Restart=always` --user daemon carrying it), keeping only
+  the userns-INDEPENDENT W^X seccomp/prctl block, or the GUI message daemon dies in a
+  restart-loop.
