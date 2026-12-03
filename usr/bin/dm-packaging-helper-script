@@ -531,6 +531,29 @@ is_changelog_bump_commit() {
    [ "$(git log --format=%s -1)" = 'bumped changelog version' ]
 }
 
+## True when a 'git remote add/set-url/rm' would have NO effect -- the remote is already at
+## that url, already present, or already absent. Lets dry_run_or_run skip the fork so
+## pkg_git_remotes_add re-runs cheaply over ~60 repos when the remotes already match (e.g.
+## dm-tidy's phase-1 ensure, which otherwise re-sets every remote on every run -- a free
+## speedup, and it no longer errors on the already-removed 'origin').
+git_remote_is_noop() {
+   [ "$1" = "git" ] && [ "$2" = "remote" ] || return 1
+   case "$3" in
+      set-url)
+         [ "$(git remote get-url -- "$4" 2>/dev/null)" = "$5" ]
+         ;;
+      add)
+         git remote get-url -- "$4" >/dev/null 2>&1
+         ;;
+      rm|remove)
+         ! git remote get-url -- "$4" >/dev/null 2>&1
+         ;;
+      *)
+         return 1
+         ;;
+   esac
+}
+
 dry_run_or_run() {
    if [ "${batch_meta_dry_run}" = "true" ]; then
       ## WOULD goes to stderr so it survives `>/dev/null` on the
@@ -545,6 +568,8 @@ dry_run_or_run() {
       [ -p /dev/stdin ] && cat >/dev/null
       return 0
    fi
+   ## Skip a git-remote write whose effect is already present (idempotent, cheap re-runs).
+   git_remote_is_noop "$@" && return 0
    "$@"
 }
 
