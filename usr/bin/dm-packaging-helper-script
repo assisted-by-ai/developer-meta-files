@@ -66,6 +66,17 @@ DM_GITLAB_DEV=''
 [ -v DM_PUSH_REMOTES_UNIVERSE ] || DM_PUSH_REMOTES_UNIVERSE=( github-kicksecure github-whonix "${DM_GITHUB_MIRROR}" "${DM_GITHUB_DEV}" "${DM_GITLAB_DEV}")
 [ -v DM_PUSH_BRANCHES_UNIVERSE ] || DM_PUSH_BRANCHES_UNIVERSE=( main master trixie )
 
+## Branch universe for the unsigned, mirror-only AI push path
+## (pkg_git_push_atomic_unsigned). Carries 'ai' -- the AI model's work branch --
+## in ADDITION to the shared universe.
+## 'ai' is DELIBERATELY absent from DM_PUSH_BRANCHES_UNIVERSE above: the signed
+## path (internal_git_push_atomic_all_remotes) fans out to EVERY remote in
+## DM_PUSH_REMOTES_UNIVERSE, which includes the real upstreams
+## (github-kicksecure / github-whonix); the 'ai' branch must never reach them.
+## pkg_git_push_atomic_unsigned pushes only to the bot mirror org (validated by
+## URL), so mirroring 'ai' there is exactly that path's purpose.
+[ -v DM_AI_PUSH_BRANCHES_UNIVERSE ] || DM_AI_PUSH_BRANCHES_UNIVERSE=( ai "${DM_PUSH_BRANCHES_UNIVERSE[@]}" )
+
 ## BEGIN Initialization functions {
 
 check_prerequisites() {
@@ -2081,12 +2092,12 @@ pkg_git_push_atomic_unsigned() {
    esac
 
    existing_branches=()
-   for branch in "${DM_PUSH_BRANCHES_UNIVERSE[@]}"; do
+   for branch in "${DM_AI_PUSH_BRANCHES_UNIVERSE[@]}"; do
       git show-ref --verify --quiet -- "refs/heads/${branch}" \
          && existing_branches+=( "${branch}" )
    done
    if [ "${#existing_branches[@]}" -eq 0 ]; then
-      log notice "none of (${DM_PUSH_BRANCHES_UNIVERSE[*]}) exist locally; nothing to push"
+      log notice "none of (${DM_AI_PUSH_BRANCHES_UNIVERSE[*]}) exist locally; nothing to push"
       return 0
    fi
 
