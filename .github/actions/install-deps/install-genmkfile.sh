@@ -48,5 +48,12 @@ readonly upstream_url="https://github.com/${upstream_owner}/genmkfile.git"
 
 git clone --depth=1 --no-tags --branch=master -- "${upstream_url}" "${clone_dir}"
 cd -- "${clone_dir}"
+## genmkfile deb-all-dep resolves build-deps by parsing debian/control with grep-dctrl
+## (dctrl-tools), so that tool must exist BEFORE it runs. It is not preinstalled on the
+## ubuntu-26.04 runner image, so install it here (default-safe, idempotent) rather than
+## relying on every caller to add it to apt-packages.
+export DEBIAN_FRONTEND=noninteractive
+"${sudo_prefix[@]}" apt-get update
+"${sudo_prefix[@]}" apt-get install --yes --no-install-recommends -- dctrl-tools
 "${sudo_prefix[@]}" ./usr/bin/genmkfile deb-all-dep
 "${sudo_prefix[@]}" ./usr/bin/genmkfile install
