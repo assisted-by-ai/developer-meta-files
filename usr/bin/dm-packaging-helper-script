@@ -2067,7 +2067,7 @@ pkg_git_push_atomic() {
 ## does NOT require a release tag at the tip, so untagged work-in-progress dev
 ## commits can be mirrored.
 pkg_git_push_atomic_mirror() {
-   local branch mirror_url
+   local branch mirror_url mirror_repo
    local -a existing_branches refspecs push_urls
 
    ## The skip path never pushes, so it must not depend on the mirror config.
@@ -2087,21 +2087,40 @@ pkg_git_push_atomic_mirror() {
    ## is what reaches the network: a remote re-pointed via 'set-url --push', or an
    ## added second push url, would otherwise slip past a fetch-url check and
    ## misdirect the mirror push. A remote may carry several push urls; EVERY one
-   ## must be the bot mirror org. Match the host START-ANCHORED per known-good url
-   ## form, so github.com appearing only inside a path cannot satisfy the check.
+   ## must be the bot mirror org on github.com.
    mapfile -t push_urls < <(git remote get-url --push --all -- "${DM_GITHUB_MIRROR}" 2>/dev/null)
    if [ "${#push_urls[@]}" -eq 0 ]; then
       die 1 "${FUNCNAME[0]}: mirror remote '${DM_GITHUB_MIRROR}' has no push url configured; nothing to push (run pkg_git_remotes_add)"
    fi
    for mirror_url in "${push_urls[@]}"; do
+      ## Step 1: host + mirror-org prefix, START-ANCHORED per known-good url form
+      ## (so github.com appearing only inside a path cannot satisfy the check),
+      ## then take the remainder after '<org>/'.
       case "${mirror_url}" in
-         "git@github.com:${DM_GITHUB_MIRROR}/"* | "https://github.com/${DM_GITHUB_MIRROR}/"* | "ssh://git@github.com/${DM_GITHUB_MIRROR}/"*)
-            true "mirror push url verified: '${mirror_url}'"
+         "git@github.com:${DM_GITHUB_MIRROR}/"*)
+            mirror_repo="${mirror_url#git@github.com:"${DM_GITHUB_MIRROR}"/}"
+            ;;
+         "https://github.com/${DM_GITHUB_MIRROR}/"*)
+            mirror_repo="${mirror_url#https://github.com/"${DM_GITHUB_MIRROR}"/}"
+            ;;
+         "ssh://git@github.com/${DM_GITHUB_MIRROR}/"*)
+            mirror_repo="${mirror_url#ssh://git@github.com/"${DM_GITHUB_MIRROR}"/}"
             ;;
          *)
             die 1 "${FUNCNAME[0]}: remote '${DM_GITHUB_MIRROR}' push url '${mirror_url}' is not the bot mirror org on github.com; refusing push."
             ;;
       esac
+      ## Step 2: the remainder must be ONE clean repo component. git/libcurl
+      ## normalizes a '..' / '%2e%2e' dot-segment AFTER this check and would then
+      ## reach another org, so reject any extra path ('/'), any '%', an empty
+      ## name, or a bare '.'/'..'. The ASCII allowlist is fail-closed (a
+      ## non-ASCII name is rejected, which no real github repo needs).
+      case "${mirror_repo}" in
+         '' | '.' | '..' | *[!A-Za-z0-9._-]*)
+            die 1 "${FUNCNAME[0]}: remote '${DM_GITHUB_MIRROR}' push url '${mirror_url}' does not resolve to a single mirror-org repo; refusing push."
+            ;;
+      esac
+      true "mirror push url verified: '${mirror_url}'"
    done
 
    existing_branches=()
@@ -2114,10 +2133,13 @@ pkg_git_push_atomic_mirror() {
       return 0
    fi
 
-   ## Verify each pushed branch tip's commit signature (no tag required). A
-   ## verification failure aborts via errexit before the push.
+   ## Verify each pushed branch tip's commit signature (no tag required). Fail
+   ## CLOSED explicitly -- internal_git_verify_ref only RETURNS non-zero, and a
+   ## caller invoking this function in an 'if'/'||' context (or sourcing it
+   ## without errexit) would otherwise push an unverified tip.
    for branch in "${existing_branches[@]}"; do
-      internal_git_verify_ref "refs/heads/${branch}"
+      internal_git_verify_ref "refs/heads/${branch}" \
+         || die 1 "${FUNCNAME[0]}: commit signature verification failed for 'refs/heads/${branch}'; refusing push."
    done
 
    refspecs=()
