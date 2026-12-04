@@ -671,12 +671,15 @@ internal_git_known_push_remotes() {
 internal_git_verify_ref() {
    local ref
    ref="$1"
+   ## --no-replace-objects: a 'git replace' ref would otherwise make verify
+   ## inspect a SUBSTITUTE object while the push sends the real tip SHA, so the
+   ## signature check must resolve the same object the push does.
    case "${ref}" in
       refs/heads/*)
-         log_run_silent_if_success git verify-commit "${ref}^{commit}"
+         log_run_silent_if_success git --no-replace-objects verify-commit "${ref}^{commit}"
          ;;
       refs/tags/*)
-         log_run_silent_if_success git verify-tag "${ref}"
+         log_run_silent_if_success git --no-replace-objects verify-tag "${ref}"
          ;;
       *)
          die 1 "${FUNCNAME[0]}: unknown ref namespace: '${ref}'"
@@ -2155,13 +2158,18 @@ pkg_git_push_atomic_mirror() {
       refspecs+=( "refs/heads/${branch}:refs/heads/${branch}" )
    done
 
-   ## Push EXACTLY the verified branch refspecs, nothing implicit: --no-follow-tags
-   ## stops an ambient 'push.followTags' from dragging an unverified tag along, and
-   ## --recurse-submodules=no stops 'push.recurseSubmodules=on-demand' from pushing
-   ## a submodule commit to an unvalidated submodule remote. Both make the
-   ## mirror-only, tagless, branch-only intent independent of the caller's gitconfig.
-   dry_run_or_run git push --atomic --porcelain --no-follow-tags --recurse-submodules=no \
-      -- "${DM_GITHUB_MIRROR}" "${refspecs[@]}"
+   ## Push EXACTLY the verified branch refspecs, to EXACTLY the validated url,
+   ## nothing implicit:
+   ##  - http.followRedirects=false: an HTTPS push follows a server 301/302 by
+   ##    default (github auto-redirects a transferred/renamed repo), which would
+   ##    land the push outside the validated org; fail closed instead.
+   ##  - --no-follow-tags: no ambient 'push.followTags' dragging an unverified tag.
+   ##  - --recurse-submodules=no: no 'push.recurseSubmodules=on-demand' pushing a
+   ##    submodule commit to an unvalidated submodule remote.
+   ## Together these make the mirror-only, tagless, branch-only intent independent
+   ## of the caller's gitconfig and of server-side redirects.
+   dry_run_or_run git -c http.followRedirects=false push --atomic --porcelain \
+      --no-follow-tags --recurse-submodules=no -- "${DM_GITHUB_MIRROR}" "${refspecs[@]}"
 }
 
 ## Checks out the changelog.upstream file of all repos.
