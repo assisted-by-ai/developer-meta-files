@@ -2081,6 +2081,14 @@ pkg_git_push_atomic_mirror() {
    if [ -z "${DM_GITHUB_MIRROR:-}" ]; then
       die 1 "${FUNCNAME[0]}: DM_GITHUB_MIRROR (bot mirror org) is not defined; refusing push."
    fi
+   ## The org name is interpolated into the url prefix below, so it must itself
+   ## be a single clean path component -- otherwise a '/' or '..' in it would
+   ## defeat the single-repo-component check and the prefix anchoring.
+   case "${DM_GITHUB_MIRROR}" in
+      '' | '.' | '..' | *[!A-Za-z0-9._-]*)
+         die 1 "${FUNCNAME[0]}: DM_GITHUB_MIRROR (bot mirror org) '${DM_GITHUB_MIRROR}' is not a single org path component; refusing push."
+         ;;
+   esac
 
    ## Whitelist: the bot mirror org is the only allowed target for this path.
    ## Validate the EFFECTIVE PUSH url(s) -- not the fetch url -- because the push
@@ -2147,7 +2155,13 @@ pkg_git_push_atomic_mirror() {
       refspecs+=( "refs/heads/${branch}:refs/heads/${branch}" )
    done
 
-   dry_run_or_run git push --atomic --porcelain -- "${DM_GITHUB_MIRROR}" "${refspecs[@]}"
+   ## Push EXACTLY the verified branch refspecs, nothing implicit: --no-follow-tags
+   ## stops an ambient 'push.followTags' from dragging an unverified tag along, and
+   ## --recurse-submodules=no stops 'push.recurseSubmodules=on-demand' from pushing
+   ## a submodule commit to an unvalidated submodule remote. Both make the
+   ## mirror-only, tagless, branch-only intent independent of the caller's gitconfig.
+   dry_run_or_run git push --atomic --porcelain --no-follow-tags --recurse-submodules=no \
+      -- "${DM_GITHUB_MIRROR}" "${refspecs[@]}"
 }
 
 ## Checks out the changelog.upstream file of all repos.
