@@ -224,6 +224,31 @@ jobs:
         ## dist-ai/ci script, not inline (no embedded shell in CI files).
         run: dist-ai/ci/dist-ai-tests-ci-hs-runtime.sh "${GITHUB_WORKSPACE}/helper-scripts"
 
+      - name: Resolve genmkfile ref (companion branch, else master)
+        id: resolve_genmkfile
+        if: steps.cfg.outputs.genmkfile == 'true'
+        ## Same companion-branch resolution as helper-scripts above: a coordinated
+        ## genmkfile (library) + consumer change on one branch name is tested
+        ## together, instead of the consumer running against genmkfile@master.
+        uses: org-ai-assisted/developer-meta-files/.github/actions/resolve-companion-ref@master
+        with:
+          repo: org-ai-assisted/genmkfile
+
+      - name: Checkout genmkfile (for suites that source make-helper-one.bsh)
+        if: steps.cfg.outputs.genmkfile == 'true'
+        ## A source-based suite that sources a package script which in turn sources
+        ## genmkfile's make-helper-one.bsh (developer-meta-files-tests source
+        ## dm-packaging-helper-script) needs the checkout, else the top-level source
+        ## aborts. Opt-in per repo via .github/dm-consumer.yml
+        ## (dist-ai-tests.genmkfile: true) so the clone is not imposed on every
+        ## consumer. Sibling dir, matching component/ and helper-scripts/ above.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: org-ai-assisted/genmkfile
+          ref: ${{ steps.resolve_genmkfile.outputs.ref }}
+          path: genmkfile
+          persist-credentials: false
+
       - name: Checkout terminal-poc-corpus (for suites that drive the PoC corpus)
         if: steps.cfg.outputs.terminal_poc_corpus == 'true'
         ## The adversarial PoC corpus lives in its own repo, so a suite that drives
@@ -302,6 +327,7 @@ jobs:
       - name: Run dist-ai suites for this component
         env:
           HS_ARG: ${{ steps.cfg.outputs.hs_arg }}
+          GM_ARG: ${{ steps.cfg.outputs.gm_arg }}
           SKIP_ARGS: ${{ steps.cfg.outputs.skip_args }}
           ## Suites this repo has authorized to exit 77 without failing the run.
           ## An unauthorized skip is a FAILURE: a suite that could not resolve its
@@ -314,7 +340,7 @@ jobs:
           ## when the checkout was not requested (the test then FATALs, as before).
           SECURE_TERMINAL_REPO: ${{ steps.cfg.outputs.secure_terminal == 'true' && format('{0}/secure-terminal', github.workspace) || '' }}
         run: |
-          # shellcheck disable=SC2086  # CATEGORIES / HS_ARG / SKIP_ARGS / ALLOW_SKIP_ARGS are intentional flag lists
+          # shellcheck disable=SC2086  # CATEGORIES / HS_ARG / GM_ARG / SKIP_ARGS / ALLOW_SKIP_ARGS are intentional flag lists
           # Must live INSIDE the run: script, with a single '#'. As a YAML
           # comment above 'run:' it never reached shellcheck at all, so the
           # suppression looked deliberate while doing nothing.
@@ -330,6 +356,7 @@ jobs:
             --component-root "${GITHUB_WORKSPACE}/component" \
             --timeout-core 600 \
             ${HS_ARG} \
+            ${GM_ARG} \
             ${SKIP_ARGS} \
             ${ALLOW_SKIP_ARGS}
 
