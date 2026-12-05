@@ -172,8 +172,9 @@ replace_wiki_string () {
 }
 
 ## Write the cached (updated) page content back to its '.mw' file in the backup
-## repo and commit it path-scoped. NEVER pushes, and NEVER touches the live wiki
-## ('mediawiki::' remotes) -- the developer syncs the backup repo to production.
+## repo and commit it path-scoped IF it differs from HEAD. NEVER pushes, and NEVER
+## touches the live wiki ('mediawiki::' remotes) -- the developer syncs the backup
+## repo to production.
 save_cached_page_to_wiki () {
    local wiki_repo wiki_page page_file
 
@@ -186,6 +187,17 @@ save_cached_page_to_wiki () {
 
    page_file="${wiki_page}.mw"
    overwrite "${wiki_repo}/${page_file}" "${wiki_content}" >/dev/null
+
+   ## Commit only when the page file actually differs from HEAD. Gating on the
+   ## worktree-vs-HEAD diff (rather than an in-memory "did this run change it"
+   ## flag) keeps a FAILED commit retryable: a prior run that wrote the file but
+   ## failed to commit (e.g. a signing error) leaves an uncommitted change that a
+   ## later run detects and commits here, instead of skipping it because the page
+   ## URLs already match the latest. It also avoids a 'nothing to commit' abort
+   ## under errexit on an unchanged page.
+   if git -C "${wiki_repo}" diff --quiet -- "${page_file}"; then
+      return 0
+   fi
 
    ## Path-scoped commit: records only this one file's worktree state, so a
    ## sibling's uncommitted work in the shared backup tree stays untouched.
@@ -221,7 +233,7 @@ fi
 main () {
    local vbox_win_latest vbox_macos_intel64_latest vbox_macos_arm64_latest \
       vbox_win_current vbox_macos_intel64_current vbox_macos_arm64_current \
-      update_done sha_link_root sha_link_full wiki_backup_repo
+      sha_link_root sha_link_full wiki_backup_repo
 
    get_url_from_page "${vbox_download_page}" "${vbox_win_regex}"; vbox_win_latest="${func_result}"
    get_url_from_page "${vbox_download_page}" "${vbox_macos_intel64_regex}"; vbox_macos_intel64_latest="${func_result}"
@@ -246,8 +258,6 @@ main () {
          continue
       fi
 
-      update_done='false'
-
       get_url_from_wiki "${wiki_backup_repo}" "${wiki_vbox_page}" "${vbox_win_regex}"; vbox_win_current="${func_result}"
       get_url_from_wiki "${wiki_backup_repo}" "${wiki_vbox_page}" "${vbox_macos_intel64_regex}"; vbox_macos_intel64_current="${func_result}"
       get_url_from_wiki "${wiki_backup_repo}" "${wiki_vbox_page}" "${vbox_macos_arm64_regex}"; vbox_macos_arm64_current="${func_result}"
@@ -256,32 +266,27 @@ main () {
       ## current URL is not present on the page (nothing to replace). If called
       ## as a bare command, it would abort the whole run under 'errexit' -- and
       ## kill the other links, the other repos, and the local file writes below.
-      ## Warn and carry on instead, and only mark the page dirty on success.
+      ## Warn and carry on instead.
       if [ "${vbox_win_latest}" != "${vbox_win_current}" ]; then
-         if replace_wiki_string "${wiki_backup_repo}" "${wiki_vbox_page}" "${vbox_win_current}" "${vbox_win_latest}"; then
-            update_done='true'
-         else
+         if ! replace_wiki_string "${wiki_backup_repo}" "${wiki_vbox_page}" "${vbox_win_current}" "${vbox_win_latest}"; then
             1>&2 stecho "WARNING: could not replace the Windows link in '${wiki_backup_repo}' (current URL not found on the page); skipping it."
          fi
       fi
       if [ "${vbox_macos_intel64_latest}" != "${vbox_macos_intel64_current}" ]; then
-         if replace_wiki_string "${wiki_backup_repo}" "${wiki_vbox_page}" "${vbox_macos_intel64_current}" "${vbox_macos_intel64_latest}"; then
-            update_done='true'
-         else
+         if ! replace_wiki_string "${wiki_backup_repo}" "${wiki_vbox_page}" "${vbox_macos_intel64_current}" "${vbox_macos_intel64_latest}"; then
             1>&2 stecho "WARNING: could not replace the macOS/Intel link in '${wiki_backup_repo}' (current URL not found on the page); skipping it."
          fi
       fi
       if [ "${vbox_macos_arm64_latest}" != "${vbox_macos_arm64_current}" ]; then
-         if replace_wiki_string "${wiki_backup_repo}" "${wiki_vbox_page}" "${vbox_macos_arm64_current}" "${vbox_macos_arm64_latest}"; then
-            update_done='true'
-         else
+         if ! replace_wiki_string "${wiki_backup_repo}" "${wiki_vbox_page}" "${vbox_macos_arm64_current}" "${vbox_macos_arm64_latest}"; then
             1>&2 stecho "WARNING: could not replace the macOS/ARM link in '${wiki_backup_repo}' (current URL not found on the page); skipping it."
          fi
       fi
 
-      if [ "${update_done}" = 'true' ]; then
-         save_cached_page_to_wiki "${wiki_backup_repo}" "${wiki_vbox_page}"
-      fi
+      ## Always attempt the commit: save_cached_page_to_wiki commits only if the
+      ## page file differs from HEAD, so an unchanged page is a no-op while a prior
+      ## run's uncommitted change (a failed commit) is retried here.
+      save_cached_page_to_wiki "${wiki_backup_repo}" "${wiki_vbox_page}"
    done
 
    sha_link_root="$(dirname -- "${vbox_win_latest}")"

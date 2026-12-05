@@ -547,7 +547,11 @@ git_remote_is_noop() {
    [ "$1" = "git" ] && [ "$2" = "remote" ] || return 1
    case "$3" in
       set-url)
-         [ "$(git remote get-url -- "$4" 2>/dev/null)" = "$5" ]
+         ## Compare the RAW stored url ('git config'), NOT 'git remote get-url':
+         ## get-url expands url.*.insteadOf (this env rewrites github https->ssh),
+         ## while set-url writes the literal. An alias that expands to $5 would
+         ## otherwise skip the write, leaving the stored alias in place.
+         [ "$(git config --get "remote.$4.url" 2>/dev/null)" = "$5" ]
          ;;
       add)
          git remote get-url -- "$4" >/dev/null 2>&1
@@ -2753,6 +2757,13 @@ pkg_need_version_bump_show() {
       return 0
    fi
 
+   ## Export on BOTH the forced and non-forced paths: dm-reprepro-wrapper reads
+   ## derivative_repository_name from env, AND the downstream pkg_sbom_archive hook
+   ## expands it. The forced path skips the else-branch below, so setting it only
+   ## there left it unset on a forced bump -> pkg_sbom_archive aborts under 'nounset'
+   ## AFTER the package is already built and published.
+   export derivative_repository_name="${batch_current_project_name,,}"
+
    ## Forced bump: skip the reprepro query entirely and fall straight
    ## through to the bump+build pipeline. The bump-already-done guard
    ## in pkg_upstream_and_debian_changelog_bump is also force-aware,
@@ -2763,9 +2774,6 @@ pkg_need_version_bump_show() {
    else
       changelog_version="$(dpkg-parsechangelog --show-field Version)"
       source_pkg="$(dpkg-parsechangelog --show-field Source)"
-
-      ## dm-reprepro-wrapper reads derivative_repository_name from env.
-      export derivative_repository_name="${batch_current_project_name,,}"
 
       repo_query_output="$(dm-reprepro-wrapper --architecture source list "${dist_build_apt_codename}" "${source_pkg}" 2>/dev/null || true)"
       ## Example repo_query_output:
@@ -2922,7 +2930,7 @@ pkg_sbom_archive() {
    archive_dir="${dist_sbom_archive_dir:-${HOME}/sourcesown/dist-sbom}"
    repo_dir="${dist_apt_repository_folder:-${local_apt_repository_base:-/srv/derivative-maker${dist_build_slot:+/${dist_build_slot}}}/aptrepo_local/${derivative_repository_name}}"
 
-   "${MYDIR}/dm-sbom-archive" "${repo_dir}" "${archive_dir}" "${derivative_repository_name}"
+   "${MYDIR}/dm-sbom-archive" "${repo_dir}" "${archive_dir}"
 }
 
 ## For all packages that have modifications since the last changelog bump:
@@ -2997,7 +3005,12 @@ pkg_need_version_bump_and_pkg_build_and_reprepro_add() {
    dry_run_or_run genmkfile deb-pkg
    dry_run_or_run genmkfile reprepro-remove
    dry_run_or_run genmkfile reprepro-add
-   dry_run_or_run pkg_sbom_archive
+   ## Best-effort SBOM hook: a failure (e.g. unwritable archive dir) must NOT abort
+   ## the batch under errexit after the package is already published. Warn and
+   ## continue to deb-cleanup and the rest of the batch; the standalone archiver
+   ## keeps its nonzero status for separate diagnosis.
+   dry_run_or_run pkg_sbom_archive \
+      || log warn "pkg_sbom_archive failed (best-effort SBOM archive); continuing to deb-cleanup."
    dry_run_or_run genmkfile deb-cleanup
 
    return 0
@@ -3472,6 +3485,12 @@ post_run_hook_list=( 'wait_for_git_processes' )
 
 ## Only auto-run when executed, not when sourced (dist-ai tests source this file).
 if was_executed "${BASH_SOURCE[0]}"; then
+   ## Single-instance per user (lockfile.sh self-lock, exit 75 if already held):
+   ## serialize concurrent batch runs so the signature-check-then-push in
+   ## pkg_git_push_atomic_mirror cannot race a second instance advancing a branch
+   ## between the verify and the push. Sourced here (executed path only) so a
+   ## dist-ai test that sources this file does not re-exec under flock.
+   source "${helper_scripts_source_dir}/lockfile.sh"
    main "$@"
    true "END: $0"
 fi

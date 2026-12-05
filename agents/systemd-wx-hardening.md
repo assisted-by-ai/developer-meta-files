@@ -198,7 +198,9 @@ userns-INDEPENDENT and always applies. The filesystem/kernel directives are NOT:
   https://www.freedesktop.org/software/systemd/man/257/systemd.exec.html
 - Implicit PrivateUsers for user units is systemd v254+ (`exec_invoke` ->
   `exec_context_need_unprivileged_private_users`, src/core/exec-invoke.c). v252 (bookworm)
-  does NOT do it, so these directives were silent no-ops in a user unit there.
+  does NOT do it, so these directives were silent no-ops in a user unit there absent an
+  explicit `PrivateUsers=yes` (which, where unprivileged userns is available, still applies
+  them on v252 -- only the IMPLICIT enabling is v254+).
 - When unprivileged userns is unavailable the mount-REMOUNT part gracefully skips
   (systemd.exec(5): "many of these sandboxing features are gracefully turned off on systems
   where the underlying" mechanism is missing; src/core/namespace.c returns -ENOANO,
@@ -235,13 +237,23 @@ directive the payload stays in the init userns and `/usr` is merely permission-d
 static config), only the runtime `uid_map` does.
 
 - On a userns-restricted guest a unit combining mount + capability directives does NOT
-  silently degrade to W^X-only: it HARD-FAILS (218/CAPABILITIES, restart-loop), whether
-  `PrivateUsers=` is implicit or explicit -- the mount directives force the userns attempt
-  regardless, and the combined capability drop then fails (the CAPABILITIES chain above). So
-  leaving `PrivateUsers=` implicit buys NO graceful degradation, and `PrivateUsers=yes`
-  explicit does NOT change the failure. This block is acceptable ONLY because Kicksecure
-  ships unprivileged userns ENABLED on every supported flavor (above), where it ENFORCES. A
-  flavor that restricts userns MUST strip the mount+capability block from
+  silently degrade to W^X-only: it HARD-FAILS and restart-loops. MEASURED with IMPLICIT
+  `PrivateUsers=` (the msgcollector-gui block below sets no explicit `PrivateUsers=`): the
+  mount directives force the userns attempt, which fails under restriction, and the committed
+  capability drop then fails -> 218/CAPABILITIES (the CAPABILITIES chain above). An explicit
+  `PrivateUsers=yes` was NOT separately measured; per the executor ordering
+  (src/core/exec-invoke.c) it aborts at the USER stage (217/USER) BEFORE the capability drop
+  -- a different exit code, but the unit still fails to start and restart-loops. So leaving
+  `PrivateUsers=` implicit buys NO graceful degradation either way. This block is acceptable
+  ONLY because Kicksecure ships unprivileged userns ENABLED on every supported flavor (above),
+  where it ENFORCES. A flavor that restricts userns MUST strip the mount+capability block from
   msgcollector-gui.service (and any `Restart=always` --user daemon carrying it), keeping only
   the userns-INDEPENDENT W^X seccomp/prctl block, or the GUI message daemon dies in a
   restart-loop.
+- NOTE: stripping the mount block also drops `NoExecPaths` (a mount-based directive), so
+  file-backed executable mappings on writable scratch dirs (`/tmp`, `/dev/shm`) are no longer
+  blocked on that flavor. The retained W^X seccomp/prctl block does NOT cover this:
+  `MemoryDenyWriteExecute` denies anonymous W+X and a `PROT_EXEC`-gaining `mprotect`, but NOT
+  a `PROT_EXEC` mmap of a file on an exec-allowed path. Where that file-backed protection must
+  survive the strip, substitute an AppArmor profile denying `m` (executable mapping) on
+  writable paths (the AppArmor W^X pattern above).
