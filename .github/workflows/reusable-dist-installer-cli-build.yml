@@ -178,7 +178,7 @@ jobs:
         ## trace the indirect callsites or the inlined function-resolution order.
         ## The source template and the helper-scripts sources are linted normally
         ## elsewhere with full context.
-        uses: org-ai-assisted/developer-meta-files/.github/actions/shellcheck@master
+        uses: org-ai-assisted/developer-meta-files/.github/actions/shellcheck@ai
         with:
           paths: component/${{ inputs.standalone-path }}
           excludes: 'SC2034,SC2218,SC2317,SC2329'
