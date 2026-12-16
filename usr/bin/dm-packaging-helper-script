@@ -57,7 +57,12 @@ DM_GITLAB_DEV=''
 DM_GITHUB_MIRROR="${DM_GITHUB_MIRROR:-org-ai-assisted}"
 
 ## ArrayBolt3 (fetch-only) is intentionally excluded.
-[ -v DM_PUSH_REMOTES_UNIVERSE ] || DM_PUSH_REMOTES_UNIVERSE=( github-kicksecure github-whonix "${DM_GITHUB_MIRROR}" "${DM_GITHUB_DEV}" "${DM_GITLAB_DEV}")
+## DM_GITHUB_MIRROR (bot mirror org) is deliberately absent here: the mirror is
+## written ONLY by pkg_git_push_atomic_mirror (the dedicated path, which already
+## carries ai + main/master/trixie). In the all-remotes fan-out it is redundant,
+## and it wrongly targets a mirror repo for the superproject that the mirror
+## path intentionally skips -- which breaks the atomic push.
+[ -v DM_PUSH_REMOTES_UNIVERSE ] || DM_PUSH_REMOTES_UNIVERSE=( github-kicksecure github-whonix "${DM_GITHUB_DEV}" "${DM_GITLAB_DEV}")
 [ -v DM_PUSH_BRANCHES_UNIVERSE ] || DM_PUSH_BRANCHES_UNIVERSE=( main master trixie )
 
 ## The 'ai' branch isn't in the primary repos by design, so it has to be
