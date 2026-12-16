@@ -41,11 +41,9 @@ Consequences:
 * `128+N` -- killed by signal N. Common: `130` = SIGINT (Ctrl-C, 128+2),
   `137` = SIGKILL (128+9), `143` = SIGTERM (128+15).
 * Because `>125` is shell-special, do NOT assign your own meanings to
-  `126`, `127`, or any `128+N` signal status (on Linux N runs `1..64`
-  including real-time signals, so these reach `192`). Keep custom codes
-  in `1..123`, and not `77`/`78` here (`124`/`125` are taken by
-  `timeout`/`env`-style wrappers; `77`/`78` are SKIP -- see Project
-  conventions).
+  `126`, `127`, or any `128+N` signal status (a signal-killed process).
+  No custom code is truly collision-free -- Project conventions lists the
+  ranges to avoid; keep yours low and documented.
 
 
 ## GNU / coreutils CLI convention: 0/1/2
@@ -122,9 +120,10 @@ LSB service codes (a service may return these; `systemd` records them):
 > 6  EXIT_NOTCONFIGURED    The program is not configured.
 > 7  EXIT_NOTRUNNING       The program is not running.
 
-Separately, the `systemctl` query verbs report their own small map --
-`systemctl is-active` returns `0` active, `3` inactive, `4` no such unit
--- so do not conflate a service's `7` with a `systemctl` result.
+Separately, the `systemctl` query verbs (`is-active`, `status`) report
+their own small map (`0` active, nonzero otherwise; see `man systemctl`,
+and note it varies by systemd version) -- do not conflate a service's
+`7` with a `systemctl` result.
 
 > The LSB specification suggests that error codes 200 and above are
 > reserved for implementations.
@@ -137,16 +136,23 @@ meanings in `>=200` for anything that runs under `systemd`.
 
 ## Project conventions (this org)
 
+* No exit code is collision-free. Codes that carry a meaning elsewhere:
+  `2`/`126`/`127`/`128+N` (shell), `64..78` (sysexits), `77`/`78` (SKIP,
+  below), `124`/`125` (wrappers, below), `>=200` (systemd). Keep custom
+  codes low (`1..63` collide least) and document each one.
 * `77` and `78` are reserved SKIP codes: `77` == SKIP target-absent
   (`exit 77` / `return 77`), `78` == SKIP env-unmet. Unauthorized skips
   are a hard-fail (bash style R-220,
   [bash-style-guide.md](bash-style-guide.md); `dist-ai-tests-all`
   classifies both). They override sysexits `EX_NOPERM` (77) / `EX_CONFIG`
-  (78) -- do not use those in our scripts.
+  (78) -- do not use those in our scripts. If a script's final external
+  command (e.g. `curl`) can itself exit `77`/`78` for another reason,
+  translate that status so the harness does not misread it as a SKIP.
 * `124` and `125` are wrapper-reserved: `timeout` returns `124` on timeout
-  and `125` on its own failure (as do `env`/`nice`/`nohup`/`chroot`).
-  `dist-ai-tests-all` wraps every suite in `timeout` and classifies `124`
-  as TIMEOUT -- so a custom `124`/`125` is misread. Do not use either.
+  (`137` if it escalates to SIGKILL via `--kill-after`) and `125` on its
+  own failure (as do `env`/`nice`/`nohup`/`chroot`). `dist-ai-tests-all`
+  wraps every suite in `timeout --kill-after` and maps `124` to TIMEOUT --
+  so a custom `124`/`125` is misread. Do not use either.
 * A script's exit status is its last command's exit status; a plain final
   call forwards the code -- do not re-`exit $?` (R-103).
 * Do not toggle `errexit` around a capture to read a code; use
@@ -160,7 +166,7 @@ meanings in `>=200` for anything that runs under `systemd`.
     0          success (universal)
     1          generic failure
     2          misuse / builtin usage error (bash); "trouble" (GNU tools)
-    1 / 2      GNU CLI: 1 = no result, 2 = error (grep, diff, ...)
+    1 / 2      GNU CLI: 1 = nothing-selected/differs, 2 = error (grep, diff)
     64..78     sysexits.h program error categories for CLIs (NOT 77/78 here)
     2..7       LSB service codes (systemd service process)
     77, 78     reserved SKIP here: 77 target-absent, 78 env-unmet
@@ -169,4 +175,4 @@ meanings in `>=200` for anything that runs under `systemd`.
     127        command not found
     128+N      killed by signal N (130=INT, 137=KILL, 143=TERM)
     200..      systemd pre-exec setup failures (do not reuse)
-    1..123     safe for your own custom codes (but NOT 77/78 here)
+    1..63      least-colliding for custom codes (none is truly free)
