@@ -51,8 +51,10 @@ canonical_dependabot_yml="${derivative_maker_source_code_dir}/packages/kicksecur
 ## REMINDER: Intentionally disabled for now.
 #[ -v DM_GITLAB_DEV ] || DM_GITLAB_DEV='gitlab-adrelanos'
 DM_GITLAB_DEV=''
-[ -v DM_GITHUB_MIRROR ] || DM_GITHUB_MIRROR='org-ai-assisted'
-DM_GITHUB_MIRROR=''
+## Bot mirror org holding forks of every package repo; empty is never valid
+## (push paths die on it), so coerce unset AND empty to the default while still
+## honoring a non-empty caller override.
+DM_GITHUB_MIRROR="${DM_GITHUB_MIRROR:-org-ai-assisted}"
 
 ## ArrayBolt3 (fetch-only) is intentionally excluded.
 [ -v DM_PUSH_REMOTES_UNIVERSE ] || DM_PUSH_REMOTES_UNIVERSE=( github-kicksecure github-whonix "${DM_GITHUB_MIRROR}" "${DM_GITHUB_DEV}" "${DM_GITLAB_DEV}")
