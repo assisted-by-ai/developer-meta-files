@@ -32,9 +32,6 @@ derivative_maker_source_tree_resolve() {
       fi
    fi
 
-   ## source_code_folder_dist is the project's canonical source-tree variable
-   ## (help-steps/variables sets and exports it); honor a pre-set value, else the
-   ## invocation pwd, else the default checkout.
    if [ -n "${source_code_folder_dist:-}" ]; then
       derivative_maker_source_code_dir="${source_code_folder_dist}"
    elif [ -r "${derivative_maker_invocation_pwd}/help-steps/pre" ]; then

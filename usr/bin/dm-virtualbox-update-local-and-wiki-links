@@ -1,11 +1,8 @@
 #!/bin/bash
 
 ## dm-virtualbox-update-local-and-wiki-links - Find new VirtualBox versions and
-##   update the download links in the tracked local 'windows/virtualbox' files
-##   and in the wiki page.
-## The wiki page is edited in the shared wiki BACKUP repo working tree (the
-##   '<page>.mw' file), NEVER on the live wiki -- the developer syncs the backup
-##   repo to production. See the wiki-edit skill.
+## update the download links in the local 'windows/virtualbox' files and in the
+## wiki page.
 
 set -o errexit
 set -o nounset
@@ -56,11 +53,6 @@ get_url_cached () {
    url_content="${url_cache["${url}"]}"
 }
 
-## Read the page's '.mw' file from the wiki backup repo working tree into
-## 'wiki_content', cached per (repo, page) so the three link replacements
-## accumulate on one in-memory copy before a single write. The page file is
-## '<page>.mw' at the repo root. Returns non-zero when the file is absent, so a
-## caller can warn and skip a repo that does not carry the page.
 get_wiki_page_cached () {
    local wiki_repo wiki_page cache_id page_file
 
@@ -171,10 +163,6 @@ replace_wiki_string () {
    printf '%s\n' "INFO: replace_wiki_string tmp file kept for review: ${tmpfile}"
 }
 
-## Write the cached (updated) page content back to its '.mw' file in the backup
-## repo and commit it path-scoped IF it differs from HEAD. NEVER pushes, and NEVER
-## touches the live wiki ('mediawiki::' remotes) -- the developer syncs the backup
-## repo to production.
 save_cached_page_to_wiki () {
    local wiki_repo wiki_page page_file
 
@@ -188,19 +176,10 @@ save_cached_page_to_wiki () {
    page_file="${wiki_page}.mw"
    overwrite "${wiki_repo}/${page_file}" "${wiki_content}" >/dev/null
 
-   ## Commit only when the page file actually differs from HEAD. Gating on the
-   ## worktree-vs-HEAD diff (rather than an in-memory "did this run change it"
-   ## flag) keeps a FAILED commit retryable: a prior run that wrote the file but
-   ## failed to commit (e.g. a signing error) leaves an uncommitted change that a
-   ## later run detects and commits here, instead of skipping it because the page
-   ## URLs already match the latest. It also avoids a 'nothing to commit' abort
-   ## under errexit on an unchanged page.
    if git -C "${wiki_repo}" diff --quiet -- "${page_file}"; then
       return 0
    fi
 
-   ## Path-scoped commit: records only this one file's worktree state, so a
-   ## sibling's uncommitted work in the shared backup tree stays untouched.
    git -C "${wiki_repo}" commit --quiet \
       --message 'update VirtualBox host software download links' \
       -- "${page_file}"
@@ -213,13 +192,6 @@ vbox_win_regex='https:\/\/download.virtualbox.org\/virtualbox\/.*\/VirtualBox-.*
 vbox_macos_intel64_regex='https:\/\/download.virtualbox.org\/virtualbox\/.*\/VirtualBox-.*OSX.dmg'
 vbox_macos_arm64_regex='https:\/\/download.virtualbox.org\/virtualbox\/.*\/VirtualBox-.*macOSArm64.dmg'
 
-## The VirtualBox host software installation template is edited in the wiki
-## BACKUP repo working trees (the '<page>.mw' file at the repo root), NEVER on
-## the live wiki -- the developer syncs the backup repos to production. See the
-## wiki-edit skill. One backup repo per project (org-ai-assisted
-## '{kicksecure,whonix}-wiki-backup'); a repo that does not carry the page is
-## warned about and skipped. Override the default list via
-## 'dm_wiki_backup_repo_list' (space-separated paths) for testing.
 declare -a wiki_backup_repo_list
 if [ -n "${dm_wiki_backup_repo_list:-}" ]; then
    read -r -a wiki_backup_repo_list <<< "${dm_wiki_backup_repo_list}"
@@ -248,10 +220,6 @@ main () {
    [ -n "${vbox_macos_intel64_latest}" ] || die 1 "no latest macOS/Intel VirtualBox URL scraped from '${vbox_download_page}'"
    [ -n "${vbox_macos_arm64_latest}" ]   || die 1 "no latest macOS/ARM VirtualBox URL scraped from '${vbox_download_page}'"
 
-   ## Edit the page's '.mw' file in each backup repo that carries it and commit
-   ## it. A repo missing the page is warned about and skipped (not an error) so
-   ## the other repos and the local file writes below still run. NEVER touches
-   ## the live wiki; the developer syncs the backup repos to production.
    for wiki_backup_repo in "${wiki_backup_repo_list[@]}"; do
       if [ ! -f "${wiki_backup_repo}/${wiki_vbox_page}.mw" ]; then
          1>&2 stecho "WARNING: '${wiki_vbox_page}.mw' not found in '${wiki_backup_repo}'; skipping it."
@@ -283,9 +251,6 @@ main () {
          fi
       fi
 
-      ## Always attempt the commit: save_cached_page_to_wiki commits only if the
-      ## page file differs from HEAD, so an unchanged page is a no-op while a prior
-      ## run's uncommitted change (a failed commit) is retried here.
       save_cached_page_to_wiki "${wiki_backup_repo}" "${wiki_vbox_page}"
    done
 

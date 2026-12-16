@@ -23,8 +23,8 @@
 ##   2. a companion branch with the SAME name as the branch under test ->
 ##      that branch, so both halves of a coordinated change travel under one
 ##      branch name and are tested together.
-##   3. otherwise the companion's 'ai' branch -- this org's single live
-##      integration line. 'master' is a lagging upstream mirror, so a
+##   3. otherwise the companion's 'ai' branch -- org-ai-assisted's single live
+##      integration line. 'master' is the upstream, which lags a bit, so a
 ##      consumer's master (and any branch with no same-named companion) is
 ##      tested against the real integration line, not stale master.
 ##   4. 'master' as the final safety net, only when 'ai' is absent or the
@@ -106,7 +106,7 @@ branch_exists_remote() {
    local probe_branch="$1"
    local want_ref="refs/heads/${probe_branch}"
    local refs _sha ref
-   if refs="$(git ls-remote -- "${COMPANION_REMOTE_URL}" "refs/heads/${probe_branch}" 2>/dev/null)"; then
+   if refs="$(git ls-remote -- "${COMPANION_REMOTE_URL}" "${want_ref}" 2>/dev/null)"; then
       while IFS=$'\t' read -r _sha ref; do
          if [ "${ref}" = "${want_ref}" ]; then
             return 0

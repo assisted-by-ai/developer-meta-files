@@ -157,12 +157,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: org-ai-assisted/dist-ai
-          ## Explicit input wins; otherwise the resolved ref -- the component's
-          ## branch-under-test if a same-named branch exists in dist-ai, else
-          ## dist-ai's 'ai' integration line, else master. So a coordinated dist-ai
-          ## (tests) + consumer (behaviour) change lands on one branch name and is
-          ## tested together (no "merge dist-ai first" ordering), and a consumer's
-          ## master pushes run against the live 'ai' line rather than stale master.
+          ## Explicit input wins; otherwise the resolved ref.
           ref: ${{ inputs.dist-ai-ref || steps.resolve_dist_ai.outputs.ref }}
           path: dist-ai
           persist-credentials: false
@@ -202,13 +197,7 @@ jobs:
         id: resolve_helper_scripts
         if: steps.cfg.outputs.helper_scripts == 'true'
         ## Same resolution as dist-ai above (the action takes the companion repo
-        ## as an input): a same-named branch, else helper-scripts' 'ai'
-        ## integration line, else master. So a coordinated helper-scripts
-        ## (library) + consumer change travels together, AND a consumer's master
-        ## is tested against the live 'ai' helper-scripts rather than stale
-        ## master -- which lacks the integration line's library changes and
-        ## yields a false red (e.g. a standalone regenerated from 'ai'
-        ## helper-scripts vs a master regen).
+        ## as an input).
         uses: org-ai-assisted/developer-meta-files/.github/actions/resolve-companion-ref@ai
         with:
           repo: org-ai-assisted/helper-scripts
@@ -232,10 +221,7 @@ jobs:
       - name: Resolve genmkfile ref (same-named, else ai line)
         id: resolve_genmkfile
         if: steps.cfg.outputs.genmkfile == 'true'
-        ## Same resolution as helper-scripts above: a same-named branch, else
-        ## genmkfile's 'ai' integration line, else master. A coordinated genmkfile
-        ## (library) + consumer change is tested together, and a consumer's master
-        ## runs against the live 'ai' genmkfile rather than stale master.
+        ## Same resolution as helper-scripts above.
         uses: org-ai-assisted/developer-meta-files/.github/actions/resolve-companion-ref@ai
         with:
           repo: org-ai-assisted/genmkfile
