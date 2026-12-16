@@ -430,7 +430,7 @@ jobs:
         ## pinned dist-ai-ref) ships neither the script nor any userns-marked test,
         ## so its absence is a clean no-op, not a 127.
         run: |
-          if [ -x dist-ai/ci/dist-ai-userns-lane.sh ]; then
+          if [ -e dist-ai/ci/dist-ai-userns-lane.sh ] || [ -L dist-ai/ci/dist-ai-userns-lane.sh ]; then
             dist-ai/ci/dist-ai-userns-lane.sh
           else
             echo "dist-ai ref lacks ci/dist-ai-userns-lane.sh (predates the lane); skipping."
@@ -498,7 +498,7 @@ jobs:
         ## no-op, not a 127. The lane itself no-ops for a component with no
         ## '<component>-tests-root' suite.
         run: |
-          if [ -x dist-ai/ci/dist-ai-root-lane.sh ]; then
+          if [ -e dist-ai/ci/dist-ai-root-lane.sh ] || [ -L dist-ai/ci/dist-ai-root-lane.sh ]; then
             dist-ai/ci/dist-ai-root-lane.sh
           else
             echo "dist-ai ref lacks ci/dist-ai-root-lane.sh (predates the lane); skipping."
