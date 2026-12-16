@@ -57,11 +57,16 @@ DM_GITLAB_DEV=''
 DM_GITHUB_MIRROR="${DM_GITHUB_MIRROR:-org-ai-assisted}"
 
 ## ArrayBolt3 (fetch-only) is intentionally excluded.
-## DM_GITHUB_MIRROR (bot mirror org) is deliberately absent here: the mirror is
-## written ONLY by pkg_git_push_atomic_mirror (the dedicated path, which already
-## carries ai + main/master/trixie). In the all-remotes fan-out it is redundant,
-## and it wrongly targets a mirror repo for the superproject that the mirror
-## path intentionally skips -- which breaks the atomic push.
+## DM_GITHUB_MIRROR (bot mirror org) is deliberately absent here: the all-remotes
+## push must not target the bot mirror. Run from the superproject dir,
+## dm-push -> internal_git_push_atomic_all_remotes pushes the whole superproject
+## (NOT skipped on this path, unlike pkg_git_push_atomic*) to every universe
+## remote, so a mirror in this list received the superproject repo and broke the
+## atomic push. The var stays SET (not blanked) because remote-add, the fetch
+## list, and the ${DM_GITHUB_MIRROR}/master,/ai merge paths all resolve the org;
+## the mirror is served by the dedicated branches-only push
+## (pkg_git_push_atomic_mirror, --no-follow-tags), a branch mirror, not a
+## release-tag target.
 [ -v DM_PUSH_REMOTES_UNIVERSE ] || DM_PUSH_REMOTES_UNIVERSE=( github-kicksecure github-whonix "${DM_GITHUB_DEV}" "${DM_GITLAB_DEV}")
 [ -v DM_PUSH_BRANCHES_UNIVERSE ] || DM_PUSH_BRANCHES_UNIVERSE=( main master trixie )
 
