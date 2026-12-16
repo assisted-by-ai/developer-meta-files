@@ -2,9 +2,11 @@
 
 Conventions and de-facto standards for process exit codes on Linux
 (primarily Debian). There is no single mandatory standard; four sources
-overlap. Pick the narrowest one that fits, in this order of preference
-for our scripts: shell reserved range -> `sysexits.h` for CLI tools ->
-LSB/systemd range for services.
+overlap. Pick the narrowest that fits, never colliding with the
+shell-reserved values (see below), in this order of preference for our
+scripts: plain `0`/`1` (and `2` for a usage error) as the baseline ->
+`sysexits.h` (64..78) for richer CLI error categories -> LSB (2..7) for
+services.
 
 Hard rule for our scripts: `0` == success, any non-zero == failure.
 Never invert it. Reserve a non-zero code for a distinct, documented
@@ -39,7 +41,9 @@ Consequences:
 * `128+N` -- killed by signal N. Common: `130` = SIGINT (Ctrl-C, 128+2),
   `137` = SIGKILL (128+9), `143` = SIGTERM (128+15).
 * Because `>125` is shell-special, do NOT assign your own meanings to
-  `126`, `127`, or `128..165`. Keep custom codes in `1..125`.
+  `126`, `127`, or any `128+N` signal status (on Linux N runs `1..64`
+  including real-time signals, so these reach `192`). Keep custom codes
+  in `1..125`.
 
 
 ## GNU / coreutils CLI convention: 0/1/2
@@ -87,9 +91,10 @@ Source -- `/usr/include/sysexits.h`, verbatim:
     #define EX__MAX         78      /* maximum listed value */
 
 Note `EX_USAGE` is 64, which collides with nothing shell-reserved, but
-differs from bash builtins' own `2` for usage errors. Caveat: our test
-harness already assigns `77` the meaning SKIP (see Project conventions);
-inside test code that wins over `EX_NOPERM`.
+differs from bash builtins' own `2` for usage errors. Caveat: in this org
+`77` and `78` are reserved SKIP codes (see Project conventions), so do NOT
+use `EX_NOPERM` (77) or `EX_CONFIG` (78) in our scripts -- pick another
+category or `exit 1`.
 
 
 ## LSB / systemd: service and init exit codes
@@ -118,19 +123,21 @@ LSB service codes:
 > reserved for implementations.
 
 `systemd` uses `200..24x` for failures between `fork()` and `execve()`
-(e.g. `200 EXIT_CHDIR`, `203 EXIT_EXEC`, `226 EXIT_SECCOMP`,
-`231 EXIT_APPARMOR_PROFILE`). Do not assign custom meanings in `>=200`
-for anything that runs under `systemd`.
+(e.g. `200 EXIT_CHDIR`, `203 EXIT_EXEC`, `226 EXIT_NAMESPACE`,
+`228 EXIT_SECCOMP`, `231 EXIT_APPARMOR_PROFILE`). Do not assign custom
+meanings in `>=200` for anything that runs under `systemd`.
 
 
 ## Project conventions (this org)
 
-* `77` == test SKIP. A test SKIP is `exit 77` / `return 77`; unauthorized
-  skips are a hard-fail (bash style R-220,
-  [bash-style-guide.md](bash-style-guide.md)). Overrides `EX_NOPERM`
-  inside test code.
+* `77` and `78` are reserved SKIP codes: `77` == SKIP target-absent
+  (`exit 77` / `return 77`), `78` == SKIP env-unmet. Unauthorized skips
+  are a hard-fail (bash style R-220,
+  [bash-style-guide.md](bash-style-guide.md); `dist-ai-tests-all`
+  classifies both). They override sysexits `EX_NOPERM` (77) / `EX_CONFIG`
+  (78) -- do not use those in our scripts.
 * A script's exit status is its last command's exit status; a plain final
-  call forwards the code -- do not re-`exit $?` (R-016).
+  call forwards the code -- do not re-`exit $?` (R-103).
 * Do not toggle `errexit` around a capture to read a code; use
   `rc=0; out=$(cmd) || rc=$?` (R-011).
 * Document every custom non-zero code the script emits, at its `exit`
@@ -143,9 +150,9 @@ for anything that runs under `systemd`.
     1          generic failure
     2          misuse / builtin usage error (bash); "trouble" (GNU tools)
     1 / 2      GNU CLI: 1 = no result, 2 = error (grep, diff, ...)
-    64..78     sysexits.h program error categories (preferred for CLIs)
+    64..78     sysexits.h program error categories for CLIs (NOT 77/78 here)
     2..7       LSB service codes (daemons / init)
-    77         test SKIP (this org); EX_NOPERM (sysexits) elsewhere
+    77, 78     reserved SKIP here: 77 target-absent, 78 env-unmet
     126        found but not executable
     127        command not found
     128+N      killed by signal N (130=INT, 137=KILL, 143=TERM)
