@@ -43,7 +43,9 @@ Consequences:
 * Because `>125` is shell-special, do NOT assign your own meanings to
   `126`, `127`, or any `128+N` signal status (on Linux N runs `1..64`
   including real-time signals, so these reach `192`). Keep custom codes
-  in `1..125`.
+  in `1..123`, and not `77`/`78` here (`124`/`125` are taken by
+  `timeout`/`env`-style wrappers; `77`/`78` are SKIP -- see Project
+  conventions).
 
 
 ## GNU / coreutils CLI convention: 0/1/2
@@ -119,6 +121,12 @@ LSB service codes:
 > 6  EXIT_NOTCONFIGURED    The program is not configured.
 > 7  EXIT_NOTRUNNING       The program is not running.
 
+Caveat: that `2..7` table is the init-script START/STOP/RESTART action
+map (what a service's `ExecStart` returns and `systemd` records). The LSB
+`status` action and `systemctl status`/`is-active` use a DIFFERENT map
+(`0` running, `3` not running, `4` unknown) -- do not return `7` for "not
+running" from a `status` check.
+
 > The LSB specification suggests that error codes 200 and above are
 > reserved for implementations.
 
@@ -136,6 +144,10 @@ meanings in `>=200` for anything that runs under `systemd`.
   [bash-style-guide.md](bash-style-guide.md); `dist-ai-tests-all`
   classifies both). They override sysexits `EX_NOPERM` (77) / `EX_CONFIG`
   (78) -- do not use those in our scripts.
+* `124` and `125` are wrapper-reserved: `timeout` returns `124` on timeout
+  and `125` on its own failure (as do `env`/`nice`/`nohup`/`chroot`).
+  `dist-ai-tests-all` wraps every suite in `timeout` and classifies `124`
+  as TIMEOUT -- so a custom `124`/`125` is misread. Do not use either.
 * A script's exit status is its last command's exit status; a plain final
   call forwards the code -- do not re-`exit $?` (R-103).
 * Do not toggle `errexit` around a capture to read a code; use
@@ -153,8 +165,9 @@ meanings in `>=200` for anything that runs under `systemd`.
     64..78     sysexits.h program error categories for CLIs (NOT 77/78 here)
     2..7       LSB service codes (daemons / init)
     77, 78     reserved SKIP here: 77 target-absent, 78 env-unmet
+    124, 125   timeout/wrapper-reserved (124 = TIMEOUT in dist-ai-tests-all)
     126        found but not executable
     127        command not found
     128+N      killed by signal N (130=INT, 137=KILL, 143=TERM)
     200..      systemd pre-exec setup failures (do not reuse)
-    1..125     safe range for your own custom codes
+    1..123     safe for your own custom codes (but NOT 77/78 here)
