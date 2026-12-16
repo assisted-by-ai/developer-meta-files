@@ -99,11 +99,12 @@ use `EX_NOPERM` (77) or `EX_CONFIG` (78) in our scripts -- pick another
 category or `exit 1`.
 
 
-## LSB / systemd: service and init exit codes
+## systemd: service exit codes
 
-For daemons and init/`systemd` services, the LSB codes carry meaning to
-the service manager. `systemd` layers its own `>=200` codes on top for
-pre-exec setup failures.
+We target `systemd`, not other init systems. These are what a `systemd`
+service PROCESS returns and `systemd` records; the LSB set is included
+because `systemd.exec` documents it. `systemd` layers its own `>=200`
+codes on top for pre-exec setup failures.
 
 Source -- `man systemd.exec`, section PROCESS EXIT CODES, verbatim:
 
@@ -112,7 +113,7 @@ C library basic codes:
 > 0  EXIT_SUCCESS  Generic success code.
 > 1  EXIT_FAILURE  Generic failure or unspecified error.
 
-LSB service codes:
+LSB service codes (a service may return these; `systemd` records them):
 
 > 2  EXIT_INVALIDARGUMENT  Invalid or excess arguments.
 > 3  EXIT_NOTIMPLEMENTED   Unimplemented feature.
@@ -121,11 +122,9 @@ LSB service codes:
 > 6  EXIT_NOTCONFIGURED    The program is not configured.
 > 7  EXIT_NOTRUNNING       The program is not running.
 
-Caveat: that `2..7` table is the init-script START/STOP/RESTART action
-map (what a service's `ExecStart` returns and `systemd` records). The LSB
-`status` action and `systemctl status`/`is-active` use a DIFFERENT map
-(`0` running, `3` not running, `4` unknown) -- do not return `7` for "not
-running" from a `status` check.
+Separately, the `systemctl` query verbs report their own small map --
+`systemctl is-active` returns `0` active, `3` inactive, `4` no such unit
+-- so do not conflate a service's `7` with a `systemctl` result.
 
 > The LSB specification suggests that error codes 200 and above are
 > reserved for implementations.
@@ -163,7 +162,7 @@ meanings in `>=200` for anything that runs under `systemd`.
     2          misuse / builtin usage error (bash); "trouble" (GNU tools)
     1 / 2      GNU CLI: 1 = no result, 2 = error (grep, diff, ...)
     64..78     sysexits.h program error categories for CLIs (NOT 77/78 here)
-    2..7       LSB service codes (daemons / init)
+    2..7       LSB service codes (systemd service process)
     77, 78     reserved SKIP here: 77 target-absent, 78 env-unmet
     124, 125   timeout/wrapper-reserved (124 = TIMEOUT in dist-ai-tests-all)
     126        found but not executable
