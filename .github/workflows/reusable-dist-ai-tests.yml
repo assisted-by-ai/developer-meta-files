@@ -386,6 +386,15 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Checkout component (a userns test may drive its scripts)
+        ## Self-contained userns tests ignore it; one driving a component script
+        ## (remount-secure --check) reads <COMPONENT>_REPO, which the lane wires
+        ## from this checkout. Harmless when unused.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: component
+          persist-credentials: false
+
       - name: Resolve dist-ai ref (same-named, else ai line)
         id: resolve_dist_ai
         if: inputs.dist-ai-ref == ''
@@ -399,6 +408,23 @@ jobs:
           path: dist-ai
           persist-credentials: false
 
+      - name: Resolve helper-scripts ref (same-named, else ai line)
+        id: resolve_helper_scripts
+        ## A userns test driving a component script may need helper-scripts (the
+        ## subject sources it via HELPER_SCRIPTS_PATH, which the lane wires when
+        ## present). Checked out unconditionally; the lane links it only if used.
+        uses: org-ai-assisted/developer-meta-files/.github/actions/resolve-companion-ref@ai
+        with:
+          repo: org-ai-assisted/helper-scripts
+
+      - name: Checkout helper-scripts (a userns subject may source it)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: org-ai-assisted/helper-scripts
+          ref: ${{ steps.resolve_helper_scripts.outputs.ref }}
+          path: helper-scripts
+          persist-credentials: false
+
       - name: Run userns-marked tests (bare runner, apparmor sysctl relaxed)
         ## A dist-ai ref predating the lane (master before this lands, or an old
         ## pinned dist-ai-ref) ships neither the script nor any userns-marked test,
@@ -408,4 +434,72 @@ jobs:
             dist-ai/ci/dist-ai-userns-lane.sh
           else
             echo "dist-ai ref lacks ci/dist-ai-userns-lane.sh (predates the lane); skipping."
+          fi
+
+  root-tests:
+    name: root tests (bare runner)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    ## Real root: the hardened dist-ai container runs suites as uid != 0, so a
+    ## component's tests that must write /etc, load a kernel module (uinput), or
+    ## otherwise need genuine root cannot run there. They run HERE on the bare
+    ## ubuntu-24.04 runner (passwordless sudo), via the component's
+    ## '<component>-tests-root' dist-ai suite. dist-ai/ci/dist-ai-root-lane.sh owns
+    ## the logic (relax userns LSM, load uinput, provision the component's declared
+    ## apt deps + helper-scripts runtime, run the suite as root); this job is a thin
+    ## caller (a component with no root suite is a clean no-op). Same owner +
+    ## fork-PR guard as the container job.
+    if: >-
+      vars.CI_ENABLED_ORG_AI_ASSISTED == 'true'
+      && (github.event.pull_request.head.repo.full_name == github.repository || !startsWith(github.event_name, 'pull_request'))
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout component (code under test)
+        ## https://github.com/actions/checkout/releases/tag/v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: component
+          persist-credentials: false
+
+      - name: Resolve dist-ai ref (same-named, else ai line)
+        id: resolve_dist_ai
+        if: inputs.dist-ai-ref == ''
+        uses: org-ai-assisted/developer-meta-files/.github/actions/resolve-companion-ref@ai
+
+      - name: Checkout dist-ai (test suites)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: org-ai-assisted/dist-ai
+          ref: ${{ inputs.dist-ai-ref || steps.resolve_dist_ai.outputs.ref }}
+          path: dist-ai
+          persist-credentials: false
+
+      - name: Resolve helper-scripts ref (same-named, else ai line)
+        id: resolve_helper_scripts
+        ## Root suites may source helper-scripts via its absolute /usr/libexec path
+        ## (permission-hardener). Checked out unconditionally and linked by the lane
+        ## only when present, so no per-consumer opt-in is needed for the root lane.
+        uses: org-ai-assisted/developer-meta-files/.github/actions/resolve-companion-ref@ai
+        with:
+          repo: org-ai-assisted/helper-scripts
+
+      - name: Checkout helper-scripts (root suites source it, e.g. permission-hardener)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: org-ai-assisted/helper-scripts
+          ref: ${{ steps.resolve_helper_scripts.outputs.ref }}
+          path: helper-scripts
+          persist-credentials: false
+
+      - name: Run root-only tests (bare runner, as root)
+        ## A dist-ai ref predating the lane (master before this lands, or an old
+        ## pinned dist-ai-ref) ships no lane script, so its absence is a clean
+        ## no-op, not a 127. The lane itself no-ops for a component with no
+        ## '<component>-tests-root' suite.
+        run: |
+          if [ -x dist-ai/ci/dist-ai-root-lane.sh ]; then
+            dist-ai/ci/dist-ai-root-lane.sh
+          else
+            echo "dist-ai ref lacks ci/dist-ai-root-lane.sh (predates the lane); skipping."
           fi
