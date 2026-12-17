@@ -180,8 +180,8 @@ if [ -n "${dm_wiki_backup_repo_list:-}" ]; then
    read -r -a wiki_backup_repo_list <<< "${dm_wiki_backup_repo_list}"
 else
    wiki_backup_repo_list=(
-      "${HOME}/private-sources/kicksecure-wiki-backup"
-      "${HOME}/private-sources/whonix-wiki-backup"
+      "${HOME:?}/private-sources/kicksecure-wiki-backup"
+      "${HOME:?}/private-sources/whonix-wiki-backup"
    )
 fi
 
