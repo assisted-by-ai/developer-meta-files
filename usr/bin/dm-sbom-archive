@@ -245,19 +245,24 @@ sbom_archive_commit() {
     return 1
   fi
   append-once "${gitignore}" '.dm-sbom-stage.*'
-  ## Stage and commit ONLY this tool's own artifacts: the flat per-.deb SBOMs
-  ## (always written at the archive-dir top level) plus the gitignore. The
-  ## ':(glob)' magic keeps '*' from crossing '/', so a '.dm-sbom-stage.*/sbom.cdx.json'
-  ## residue in a subdir is never matched. Never 'add --all', which would sweep
-  ## any unrelated file in the archive checkout into the SBOM commit.
-  git -C "${archive_dir}" add -- ':(glob)*.cdx.json' .gitignore
-  if git -C "${archive_dir}" diff --cached --quiet -- ':(glob)*.cdx.json' .gitignore; then
+  ## Stage and commit ONLY this tool's own artifacts: the gitignore plus any flat
+  ## top-level SBOMs. ':(glob)' keeps '*' from crossing '/', so a '.dm-sbom-stage.*/'
+  ## residue subtree and any foreign file are excluded. Never 'add --all', which would
+  ## sweep any unrelated file in the archive checkout into the SBOM commit. The SBOM
+  ## pathspec is included only when a SBOM is present: an unmatched pathspec is fatal
+  ## under errexit, so a run that archived no SBOM stays a graceful no-op.
+  local -a commit_scope=( .gitignore )
+  if [ -n "$(find "${archive_dir}" -maxdepth 1 -name '*.cdx.json' -print -quit)" ]; then
+    commit_scope+=( ':(glob)*.cdx.json' )
+  fi
+  git -C "${archive_dir}" add -- "${commit_scope[@]}"
+  if git -C "${archive_dir}" diff --cached --quiet -- "${commit_scope[@]}"; then
     return 0
   fi
   git -C "${archive_dir}" \
     -c "user.name=${DEBFULLNAME:-derivative-maker}" \
     -c "user.email=${DEBEMAIL:-dm@local}" \
-    commit --quiet --message "${message}" -- ':(glob)*.cdx.json' .gitignore
+    commit --quiet --message "${message}" -- "${commit_scope[@]}"
 }
 
 ## Archive every binary package of the package in the current directory, then
