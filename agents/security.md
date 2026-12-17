@@ -123,11 +123,14 @@ AppArmor exec mode (capital `Px`/`Cx`/`Ux`, NOT lowercase `px`/`cx`/`ux` or
 inherit `ix`). Where the crossing scrubs and policy rides argv, the
 confined/dropped principal's env is trusted by construction -- do not re-harden
 it. Where it does NOT scrub, the surviving env is lower-principal-controlled and
-IN scope: an ELEVATION via `sudo` (keeps `TERM`/`LANG`/`LC_*`/`DISPLAY`, SETS
-`SUDO_USER`/`SUDO_UID`/`SUDO_GID` from the caller) or setuid, a setuid wrapper
-that skips `setpriv --reset-env`, or systemd `PassEnvironment=`/`Environment=`.
-Validate what the higher side consumes at that sink (`BASH_ENV`, `ENV`, `LD_*`,
-`SUDO_USER`; the `trust-sudo-user` / `path-hijack` classes). Tool lookup is
+IN scope -- but the two elevations differ. `sudo` RESETS the env (`env_reset` +
+`secure_path`): only a whitelist survives (`TERM`/`LANG`/`LC_*`/`DISPLAY`) and
+`SUDO_USER`/`SUDO_UID`/`SUDO_GID` are SET from the real invoking identity -- so
+validate those survivors and never trust `SUDO_USER` as authorization (the
+`trust-sudo-user` class), but do NOT assume the caller's general env passed
+through. A setuid binary, a wrapper that skips `setpriv --reset-env`, or systemd
+`PassEnvironment=`/`Environment=` instead INHERITS the caller's env, so
+`BASH_ENV`/`ENV`/`LD_*` survive and are in scope (the `path-hijack` class). Tool lookup is
 bare-name against a trusted same-principal PATH; PATH integrity within one
 principal is an operator responsibility (see Threat model A).
 
