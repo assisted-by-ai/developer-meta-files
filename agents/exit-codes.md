@@ -141,10 +141,16 @@ meanings in `>=200` for anything that runs under `systemd`.
   below), `124`/`125` (wrappers, below), `>=200` (systemd). Keep custom
   codes low (`1..63` collide least) and document each one.
 * `77` and `78` are reserved SKIP codes: `77` == SKIP target-absent
-  (`exit 77` / `return 77`), `78` == SKIP env-unmet. Unauthorized skips
-  are a hard-fail (bash style R-220,
-  [bash-style-guide.md](bash-style-guide.md); `dist-ai-tests-all`
-  classifies both). They override sysexits `EX_NOPERM` (77) / `EX_CONFIG`
+  (`exit 77` / `return 77`), `78` == SKIP env-unmet. Two gates, different
+  scope: the bash-style R-220 STATIC gate
+  ([bash-style-guide.md](bash-style-guide.md)) hard-fails an unwaived
+  `exit 77` / `return 77` in source (`77` only, not `78`); the
+  `dist-ai-tests-all` RUNTIME harness classifies BOTH `77` and `78` as SKIP
+  and fails the run on an UNAUTHORIZED skip only under a `--component`
+  filter -- without it an unauthorized skip is reported SKIP and the run can
+  still exit `0`. Authorize a legitimately-optional target with
+  `--allow-skip` plus a `## style-ok: allow-skip:` waiver, never to turn a
+  red run green. They override sysexits `EX_NOPERM` (77) / `EX_CONFIG`
   (78) -- do not use those in our scripts. If a script's final external
   command (e.g. `curl`) can itself exit `77`/`78` for another reason,
   translate that status so the harness does not misread it as a SKIP.
