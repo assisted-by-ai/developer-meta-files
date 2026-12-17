@@ -215,13 +215,18 @@ NOT:
   src/core/namespace.c returns -ENOANO, `insist_on_sandboxing()` false ->
   continue, logged "Failed to set up user namespacing ... ignoring"). BUT
   graceful-skip does NOT extend to a unit that ALSO carries capability-reducing
-  directives: a mount directive forces PrivateUsers=self, which commits the
-  exec to the privileged-in-userns branch; the userns then fails under
-  restriction, but the committed capability-bounding-set drop runs as a truly
-  unprivileged process -> EPERM -> "Failed to drop capabilities" -> step
-  CAPABILITIES -> the service exits 218/CAPABILITIES, and a `Restart=always`
-  unit auto-restart-loops. `ProtectProc=` is unsupported entirely in per-user
-  instances.
+  directives, and the exit code differs by WHICH PrivateUsers applies
+  (systemd src/core/exec-invoke.c, exec_invoke):
+  - IMPLICIT (a mount/fs directive forces PrivateUsers=self, no explicit
+    `PrivateUsers=`): the `setup_private_users` failure is logged and IGNORED,
+    the exec CONTINUES, and the later capability-bounding-set drop then runs as
+    a truly unprivileged process -> EPERM -> "Failed to drop capabilities" ->
+    step CAPABILITIES -> the service exits 218/CAPABILITIES.
+  - EXPLICIT `PrivateUsers=yes`: the `setup_private_users` failure is FATAL and
+    short-circuits EARLY -> "Failed to set up user namespacing" -> step USER ->
+    the service exits 217/USER, before any capability drop.
+  Either way a `Restart=always` unit auto-restart-loops. `ProtectProc=` is
+  unsupported entirely in per-user instances.
 - `systemd-nsresourced`/`systemd-mountfsd` (v256+, NEWS) delegate a UID/GID
   RANGE, but the unprivileged client still creates the userns itself -- they do
   NOT bypass a userns restriction (`kernel.unprivileged_userns_clone=0`,
@@ -247,9 +252,10 @@ in the init userns and `/usr` is merely permission-denied.
 - To make the dependency FAIL-LOUD instead of a silent no-op on a
   userns-restricted guest, set `PrivateUsers=yes` explicitly (self-map is
   already what runs, so no GUI change where userns is available). Tradeoff: a
-  restricted guest that doesn't drop capabilities then FAILS the unit (a
-  `Restart=always` GUI message daemon restart-loops, no messages) instead of
-  degrading to W^X-only.
+  restricted guest then FAILS the unit EARLY at 217/USER ("Failed to set up user
+  namespacing", the explicit case above) -- NOT the implicit 218/CAPABILITIES --
+  and a `Restart=always` GUI message daemon restart-loops (no messages) instead
+  of degrading to W^X-only.
 - NOTE: stripping the mount block to fix things on distros without unprivileged
   usernamespaces also drops `NoExecPaths` (a mount-based directive), so
   file-backed executable mappings on writable scratch dirs (`/tmp`, `/dev/shm`)
