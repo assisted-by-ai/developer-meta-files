@@ -245,14 +245,19 @@ sbom_archive_commit() {
     return 1
   fi
   append-once "${gitignore}" '.dm-sbom-stage.*'
-  git -C "${archive_dir}" add --all
-  if git -C "${archive_dir}" diff --cached --quiet; then
+  ## Stage and commit ONLY this tool's own artifacts: the flat per-.deb SBOMs
+  ## (always written at the archive-dir top level) plus the gitignore. The
+  ## ':(glob)' magic keeps '*' from crossing '/', so a '.dm-sbom-stage.*/sbom.cdx.json'
+  ## residue in a subdir is never matched. Never 'add --all', which would sweep
+  ## any unrelated file in the archive checkout into the SBOM commit.
+  git -C "${archive_dir}" add -- ':(glob)*.cdx.json' .gitignore
+  if git -C "${archive_dir}" diff --cached --quiet -- ':(glob)*.cdx.json' .gitignore; then
     return 0
   fi
   git -C "${archive_dir}" \
     -c "user.name=${DEBFULLNAME:-derivative-maker}" \
     -c "user.email=${DEBEMAIL:-dm@local}" \
-    commit --quiet --message "${message}"
+    commit --quiet --message "${message}" -- ':(glob)*.cdx.json' .gitignore
 }
 
 ## Archive every binary package of the package in the current directory, then
