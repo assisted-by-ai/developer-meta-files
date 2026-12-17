@@ -248,11 +248,20 @@ sbom_archive_commit() {
   ## Stage and commit ONLY this tool's own artifacts: the gitignore plus any flat
   ## top-level SBOMs. ':(glob)' keeps '*' from crossing '/', so a '.dm-sbom-stage.*/'
   ## residue subtree and any foreign file are excluded. Never 'add --all', which would
-  ## sweep any unrelated file in the archive checkout into the SBOM commit. The SBOM
-  ## pathspec is included only when a SBOM is present: an unmatched pathspec is fatal
-  ## under errexit, so a run that archived no SBOM stays a graceful no-op.
-  local -a commit_scope=( .gitignore )
-  if [ -n "$(find "${archive_dir}" -maxdepth 1 -name '*.cdx.json' -print -quit)" ]; then
+  ## sweep any unrelated file in the archive checkout into the SBOM commit.
+  ##
+  ## Include the SBOM pathspec only when git ITSELF sees a path it matches -- tracked
+  ## (--cached, so a deleted tracked SBOM still stages its removal) or a non-ignored
+  ## worktree file (--others --exclude-standard, so a top-level '.dm-sbom-stage.*.cdx.json'
+  ## is skipped). An unmatched pathspec is fatal under errexit, so a run that archived no
+  ## SBOM stays a graceful no-op. Gating on git's own pathspec match (not 'find') keeps
+  ## this consistent-by-construction with the 'git add' below.
+  local sbom_matches
+  local -a commit_scope
+  sbom_matches="$(git -C "${archive_dir}" ls-files --cached --others \
+    --exclude-standard -- ':(glob)*.cdx.json')"
+  commit_scope=( .gitignore )
+  if [ -n "${sbom_matches}" ]; then
     commit_scope+=( ':(glob)*.cdx.json' )
   fi
   git -C "${archive_dir}" add -- "${commit_scope[@]}"
