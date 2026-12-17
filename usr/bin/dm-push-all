@@ -7,14 +7,21 @@
 
 ## style-ok: R-003 -- 3-space to match dm-push and the dm-* siblings.
 
-## Push the 'ai' branch of EVERY derivative-maker repo (all submodules + the
-## top-level repos) to the bot mirror org, in one command -- the trivial
-## "push all my ai work" front-end. Thin wrapper over
-## dm-packaging-helper-script --batch pkg_git_push_atomic_mirror, which is the
-## BOT-SAFE push path: mirror org only (refuses any non-mirror remote, so never
-## upstream), no signed-commit requirement, no release tags. Contrast dm-push
-## (single repo, universe remotes incl. upstream, signed -- the dev's push).
-## Flags forward: 'dm-push-all --dry-run' previews.
+## Push the 'ai' branch of every derivative-maker SUBMODULE repo to the bot
+## mirror org, in one command -- the trivial "push all my ai work" front-end.
+## Thin wrapper over dm-packaging-helper-script --batch pkg_git_push_atomic_mirror,
+## the BOT-SAFE push path: mirror org only (refuses any non-mirror remote, so
+## never upstream). The top-level derivative-maker superproject is NOT pushed
+## (the mirror target returns early for it by design). The mirror push VERIFIES
+## each existing branch tip's signature (ai/main/master/trixie) and refuses an
+## unsigned one. Contrast dm-push (single repo, universe remotes incl. upstream
+## -- the dev's push).
+##
+## Only --dry-run is accepted, and NOTHING else is forwarded: the fixed
+## '--batch pkg_git_push_atomic_mirror' target must never be overridable from
+## the caller (an arbitrary forwarded token would let the helper's parse_args
+## bind a DIFFERENT target -- e.g. an upstream-pushing or shell-exec function --
+## ahead of the mirror target, defeating the bot-safe guarantee).
 
 set -x
 set -o errexit
@@ -26,6 +33,16 @@ shopt -s shift_verbose
 export LC_ALL=C
 
 true "INFO: Currently running script: ${BASH_SOURCE[0]} $*"
+
+## Allowlist: accept an optional single '--dry-run', reject everything else.
+dry_run_arg=()
+if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "${1}" != "--dry-run" ]; }; then
+   printf '%s\n' "dm-push-all: ERROR: usage: dm-push-all [--dry-run]" >&2
+   exit 1
+fi
+if [ "$#" -eq 1 ]; then
+   dry_run_arg=(--dry-run)
+fi
 
 MYDIR="$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )"
 
@@ -44,4 +61,4 @@ fi
 export pkg_git_branch_agnostic=true
 
 "${derivative_maker_source_code_dir}/packages/kicksecure/developer-meta-files/usr/bin/dm-packaging-helper-script" \
-   "$@" --batch pkg_git_push_atomic_mirror
+   "${dry_run_arg[@]}" --batch pkg_git_push_atomic_mirror
