@@ -96,14 +96,19 @@ sandboxed tooling -- running with a privilege or confinement boundary between
 principals. Its purpose is to STOP the treadmill of hardening against
 unrealistic same-principal "attacks."
 
+**Principal** = the (account, confinement-domain) pair. A bubblewrap- or
+AppArmor-confined process (or one dropped to a restricted account) is a
+DIFFERENT principal from an unconfined one at the same UID -- it holds reduced
+rights, so a channel between them crosses a boundary.
+
 **The criterion (decides in/out of scope):**
 
-- **Same, fully-privileged principal -> OUT of scope.** An env var, symlink, or
-  file race performed AS the account the code runs as, holding that account's
-  full rights, is not a threat: that principal already has code execution, so
-  there is nothing to protect. An app resisting a "fully-malicious env" set by
-  its own user protects nothing -- that is the treadmill. (Stated for the
-  filesystem under Threat model A; it generalizes.)
+- **Same principal, full rights -> OUT of scope.** An env var, symlink, or file
+  race performed AS the account the code runs as AND within its confinement
+  domain, holding full rights, is not a threat: that principal already has code
+  execution, so there is nothing to protect. An app resisting a "fully-malicious
+  env" set by its own user protects nothing -- that is the treadmill. (Stated
+  for the filesystem under Threat model A; it generalizes.)
 - **Gaining a principal/capability you do NOT hold -> IN scope.** The same
   technique is real when abusing it yields what the attacker lacked:
   - **vertical** -- unprivileged -> root (classic LPE);
@@ -112,23 +117,34 @@ unrealistic same-principal "attacks."
     namespace, or a privilege-dropped account (TB-Updater-style). A confined
     process holds REDUCED rights, so breaking out grants capability.
 
-**Env vars / PATH.** The environment is scrubbed AT each crossing (bubblewrap
-`--clearenv`, `setpriv --reset-env`, AppArmor `rUx`); policy is forwarded via
-argv, not env. So inside a confined/dropped principal the env is trusted BY
-CONSTRUCTION -- do not re-harden it. Tool lookup is bare-name against a trusted
-same-principal PATH; validate/pin PATH only at a cross-principal sink (the
-`path-hijack` class). PATH integrity within one principal is an operator
-responsibility (see Threat model A).
+**Env vars / PATH.** Trust the env only at a crossing you have CONFIRMED scrubs
+it -- bubblewrap `--clearenv`, `setpriv --reset-env`, or an env-scrubbing
+AppArmor exec mode (capital `Px`/`Cx`/`Ux`, NOT lowercase `px`/`cx`/`ux` or
+inherit `ix`). Where the crossing scrubs and policy rides argv, the
+confined/dropped principal's env is trusted by construction -- do not re-harden
+it. Where it does NOT scrub, the surviving env is lower-principal-controlled and
+IN scope: an ELEVATION via `sudo` (keeps `TERM`/`LANG`/`LC_*`/`DISPLAY`, SETS
+`SUDO_USER`/`SUDO_UID`/`SUDO_GID` from the caller) or setuid, a setuid wrapper
+that skips `setpriv --reset-env`, or systemd `PassEnvironment=`/`Environment=`.
+Validate what the higher side consumes at that sink (`BASH_ENV`, `ENV`, `LD_*`,
+`SUDO_USER`; the `trust-sudo-user` / `path-hijack` classes). Tool lookup is
+bare-name against a trusted same-principal PATH; PATH integrity within one
+principal is an operator responsibility (see Threat model A).
 
-**Symlinks.** A same-principal symlink is out of scope. A symlink a LOWER
-principal plants that a HIGHER one follows is an LPE -- refuse it. `O_NOFOLLOW`
-guards only the leaf, so walk the path component-wise; a root `mkdir --parents`
-follows a user-planted PARENT, so create-as-owner (e.g. `runuser`) instead.
+**Symlinks.** A same-principal symlink is out of scope. A symlink planted by a
+principal the FOLLOWING side does not fully trust -- a lower principal (vertical
+LPE), a peer account (lateral), or a confined one -- is in scope: refuse it.
+`O_NOFOLLOW` guards only the leaf, so walk the path component-wise; a privileged
+or cross-account `mkdir --parents` follows a planted PARENT, so create-as-owner
+(e.g. `runuser`) instead.
 
 **Shared files / IPC (socket, FIFO, status file, EnvironmentFile).** A channel
-crossing a user or confinement boundary with UNTRUSTED input on the lower side
-is in scope: validate on the higher side (parser + authorizer + charset). A
-channel whose both ends are one principal is out of scope.
+is in scope when one end is a principal the other does not fully trust -- across
+a user account OR a confinement boundary, INCLUDING a confined writer feeding a
+full-rights reader at the SAME UID (a confinement escape). Validate on the
+trusting (reading) side: parser + authorizer + charset. Only a channel whose
+both ends are the same principal (same account, same confinement domain, full
+rights) is out of scope.
 
 **TOCTOU / races.** In scope only when the race crosses a principal (e.g. a
 lower account swapping a file staged for a root install). An acceptance must
