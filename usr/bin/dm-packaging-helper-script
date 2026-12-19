@@ -91,13 +91,21 @@ check_prerequisites() {
       exit 1
    fi
 
-   test -x "${MYDIR}/dm-check-unicode"
-   test -x "${MYDIR}/dm-clean-regenerable-caches"
-
    has safe-rm
    has sq-git
    has append
    has overwrite
+
+   ## The tree-content gate (cache clean + Unicode scan + empty-dir check) only
+   ## guards what gets COMMITTED/PUSHED. Branch-switch targets just run 'git
+   ## switch'/'git branch' and touch no working-tree content, so skip the whole
+   ## gate for them. Safe default: anything not a known branch-switch runs it.
+   if pkg_git_target_is_branch_switch "${parsed_target}"; then
+      return 0
+   fi
+
+   test -x "${MYDIR}/dm-check-unicode"
+   test -x "${MYDIR}/dm-clean-regenerable-caches"
 
    ## Clear regenerable tool caches before content checks.
    if [ "${parsed_dry_run}" = 'true' ]; then
@@ -111,7 +119,9 @@ check_prerequisites() {
       exit 1
    fi
 
-   empty_directories="$(find "${derivative_maker_source_code_dir}" -not -ipath '*.git*' -type d -empty)"
+   ## Prune '.git' trees ('-prune' skips descent; '-not -ipath' would walk every
+   ## loose object first). '*.git*' also wrongly excluded '.github' etc.
+   empty_directories="$(find "${derivative_maker_source_code_dir}" -name '.git' -type d -prune -o -type d -empty -print)"
 
    if ! [ "${empty_directories}" = "" ]; then
       printf '%s\n' "${red}${bold}$0: ERROR:${reset} Empty directory found! empty_directories:
