@@ -119,9 +119,11 @@ check_prerequisites() {
       exit 1
    fi
 
-   ## Prune '.git' trees ('-prune' skips descent; '-not -ipath' would walk every
-   ## loose object first). '*.git*' also wrongly excluded '.github' etc.
-   empty_directories="$(find "${derivative_maker_source_code_dir}" -name '.git' -type d -prune -o -type d -empty -print)"
+   ## Prune to skip descent ('-not -ipath' walked every loose object first). Keep
+   ## the original '*.git*' exclusion SET verbatim (a bare '*.git' repo, a
+   ## submodule '.git' file) so this stays a pure speedup -- narrowing it to exact
+   ## '.git' dirs would FATAL on a dir the old scan skipped.
+   empty_directories="$(find "${derivative_maker_source_code_dir}" -ipath '*.git*' -prune -o -type d -empty -print)"
 
    if ! [ "${empty_directories}" = "" ]; then
       printf '%s\n' "${red}${bold}$0: ERROR:${reset} Empty directory found! empty_directories:
