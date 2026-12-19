@@ -2744,6 +2744,27 @@ pkg_sbom_archive() {
 ##
 ## NOTE: When calling this directly, redirect STDERR to /dev/null with
 ## 2>/dev/null.
+## Selects and exports make_cross_build_platform_list for the current
+## package so genmkfile builds (and reprepro-add publishes) its
+## architecture-dependent binaries for every supported architecture, not
+## just the build host's. genmkfile builds 'Architecture: all' binaries
+## once regardless of the list and skips any architecture a package
+## declares no binary for, so passing a superset is safe.
+pkg_set_cross_build_platform_list() {
+   local control_file trivially_cross_buildable
+   control_file="${batch_current_package_path}/debian/control"
+   trivially_cross_buildable=""
+   if [ -f "${control_file}" ]; then
+      trivially_cross_buildable="$(grep-dctrl -F Source -s X-Private-Trivially-Cross-Buildable -n '' "${control_file}")"
+   fi
+   if [ "${trivially_cross_buildable}" = "yes" ]; then
+      make_cross_build_platform_list="${cross_build_architecture_list_portable}"
+   else
+      make_cross_build_platform_list="${cross_build_architecture_list_native}"
+   fi
+   export make_cross_build_platform_list
+}
+
 pkg_need_version_bump_and_pkg_build_and_reprepro_add() {
    repo_skip 'derivative-maker' || return 0
 
@@ -2794,6 +2815,7 @@ pkg_need_version_bump_and_pkg_build_and_reprepro_add() {
 
    export make_lintian=true
    export make_use_cowbuilder=true
+   pkg_set_cross_build_platform_list
    dry_run_or_run genmkfile deb-pkg
    dry_run_or_run genmkfile reprepro-remove
    dry_run_or_run genmkfile reprepro-add
@@ -2810,6 +2832,7 @@ pkg_only_build_all() {
 
    export make_lintian=true
    export make_use_cowbuilder=true
+   pkg_set_cross_build_platform_list
    dry_run_or_run genmkfile deb-pkg
 
    return 0
@@ -2820,6 +2843,7 @@ pkg_only_reprepro_add() {
    repo_skip_non_package || return 0
 
    export make_use_cowbuilder=true
+   pkg_set_cross_build_platform_list
    dry_run_or_run genmkfile reprepro-add
 
    return 0
@@ -3206,6 +3230,26 @@ derivative_binary_dir="${HOME}/derivative-binary"
 export make_git_tag_push_cache_dir="${derivative_binary_dir}/git-tag-push-cache"
 
 derivative_name_list=( 'kicksecure' 'whonix' )
+
+## Architectures to build and publish per package. Both lists must be a
+## subset of the reprepro 'Architectures:' field in
+## aptrepo_{remote,local}/*/conf/distributions (reprepro-add rejects a
+## .deb for an architecture the suite does not accept). Enforced by the
+## dist-ai drift guard cross_build_architecture_list_in_reprepro_test.sh.
+##
+## portable: packages with no compiled payload (the 'Architecture: any'
+## dist-* metapackages, marked 'X-Private-Trivially-Cross-Buildable: yes')
+## cross-build for any architecture at near-zero cost from the build-host
+## cowbuilder base via dpkg-buildpackage --host-arch. Building them for
+## every port is what makes a metapackage such as dist-vm-cli installable
+## on ppc64 etc.; otherwise it is published for amd64 only and the
+## metapackage dependency chain is unsatisfiable on the port.
+cross_build_architecture_list_portable='amd64 arm64 ppc64 ppc64el s390x armhf armel powerpc'
+## native: packages with a real compiled payload (kloak, tirdad) need a
+## per-architecture cowbuilder base, so they are limited to the
+## architectures a base is prepared for. Extend once more bases exist.
+cross_build_architecture_list_native='amd64 arm64'
+
 derivative_version_old_main='18.2.1.9-developers-only'
 derivative_version_new_main='18.2.4.1-developers-only'
 derivative_release_type='point'
