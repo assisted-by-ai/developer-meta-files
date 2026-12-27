@@ -654,8 +654,12 @@ internal_git_verify_ref() {
       refs/tags/*)
          log_run_silent_if_success git --no-replace-objects verify-tag "${ref}"
          ;;
-      *)
+      '' | *[!0-9a-f]*)
          die 1 "${FUNCNAME[0]}: unknown ref namespace: '${ref}'"
+         ;;
+      *)
+         ## A commit hash.
+         log_run_silent_if_success git --no-replace-objects verify-commit "${ref}^{commit}"
          ;;
    esac
 }
@@ -1981,7 +1985,7 @@ pkg_git_push_atomic() {
 ## pushes to DM_GITHUB_MIRROR, and doesn't check for release tags.
 ## TODO: Is there a good way to unify these push implementations?
 pkg_git_push_atomic_mirror() {
-   local branch mirror_url mirror_repo
+   local branch commit mirror_url mirror_repo
    local -a existing_branches refspecs push_urls
 
    if [ "${batch_current_package_reponame:-}" = 'derivative-maker' ]; then
@@ -2027,6 +2031,9 @@ pkg_git_push_atomic_mirror() {
          die 1 "${FUNCNAME[0]}: remote '${DM_GITHUB_MIRROR}' push url '${mirror_url}' does not resolve to a single mirror-org repo; refusing push."
          ;;
    esac
+   if [ "${mirror_repo%.git}" != "${batch_current_package_reponame:-}" ]; then
+      die 1 "${FUNCNAME[0]}: remote '${DM_GITHUB_MIRROR}' push url '${mirror_url}' is not the mirror of '${batch_current_package_reponame:-}'; refusing push."
+   fi
    true "mirror push url verified: '${mirror_url}'"
 
    existing_branches=()
@@ -2039,14 +2046,15 @@ pkg_git_push_atomic_mirror() {
       return 0
    fi
 
-   for branch in "${existing_branches[@]}"; do
-      internal_git_verify_ref "refs/heads/${branch}" \
-         || die 1 "${FUNCNAME[0]}: commit signature verification failed for 'refs/heads/${branch}'; refusing push."
-   done
-
+   ## Push the verified commit, not the branch name: another process could move the
+   ## branch between verification and push.
    refspecs=()
    for branch in "${existing_branches[@]}"; do
-      refspecs+=( "refs/heads/${branch}:refs/heads/${branch}" )
+      commit="$(git rev-parse --verify --end-of-options "refs/heads/${branch}^{commit}")" \
+         || die 1 "${FUNCNAME[0]}: could not resolve 'refs/heads/${branch}'; refusing push."
+      internal_git_verify_ref "${commit}" \
+         || die 1 "${FUNCNAME[0]}: commit signature verification failed for 'refs/heads/${branch}' (${commit}); refusing push."
+      refspecs+=( "${commit}:refs/heads/${branch}" )
    done
 
    dry_run_or_run git -c http.followRedirects=false push --atomic --porcelain \
