@@ -14,8 +14,8 @@
 ## code under test and ClusterFuzzLite finds its build integration.
 ##
 ## Two jobs, gated by the caller's triggering event:
-##   - pr:    short per-fuzzer budget, mode=code-change, on pull_request.
-##   - batch: longer per-fuzzer budget, mode=batch, on schedule /
+##   - pr:    short total budget, mode=code-change, on pull_request.
+##   - batch: longer total budget, mode=batch, on schedule /
 ##            workflow_dispatch.
 ##
 ## Eliminates per-repo duplication: privleap and helper-scripts shipped
