@@ -126,7 +126,8 @@ secure-execution -- it drops the unsafe set (`LD_*` etc.) but leaves `TERM`,
 `PATH` and arbitrary caller vars intact. Only a full clear (`--clearenv`) makes
 the confined/dropped principal's env trusted by construction; under a PARTIAL
 scrub, even where policy rides argv, check WHICH vars survive and how their
-consumers use them -- do not treat the crossing as fully trusted. Where it does
+consumers use them -- do not treat the crossing as fully trusted. A variable
+added back after a clear (`--setenv`) is only as trusted as its source. Where it does
 NOT scrub, the surviving env is lower-principal-controlled and IN scope -- but
 the two elevations differ. `sudo` RESETS the env (`env_reset`),
 but a compiled-in, sudoers-configurable allow-list still crosses -- BROADER than
