@@ -642,31 +642,39 @@ internal_git_known_push_remotes() {
    done
 }
 
-internal_git_verify_ref() {
-   local ref
-   ref="$1"
+## Args: <commit|tag> <object id>
+## Only object ids: a branch or tag name could point to something else by the
+## time the verified object is used.
+internal_git_verify_object() {
+   local object_type object_id
+   object_type="$1"
+   object_id="$2"
+   case "${object_id}" in
+      '' | *[!0-9a-f]*)
+         die 1 "${FUNCNAME[0]}: not an object id: '${object_id}'"
+         ;;
+   esac
    ## --no-replace-objects makes sure we don't check the wrong thing if someone
    ## has been using 'git replace'.
-   case "${ref}" in
-      refs/heads/*)
-         log_run_silent_if_success git --no-replace-objects verify-commit "${ref}^{commit}"
-         ;;
-      refs/tags/*)
-         log_run_silent_if_success git --no-replace-objects verify-tag "${ref}"
-         ;;
-      '' | *[!0-9a-f]*)
-         die 1 "${FUNCNAME[0]}: unknown ref namespace: '${ref}'"
+   case "${object_type}" in
+      commit | tag)
+         log_run_silent_if_success git --no-replace-objects "verify-${object_type}" "${object_id}"
          ;;
       *)
-         ## A commit hash.
-         log_run_silent_if_success git --no-replace-objects verify-commit "${ref}^{commit}"
+         die 1 "${FUNCNAME[0]}: unknown object type: '${object_type}'"
          ;;
    esac
 }
 
+## Args: [<branch> <commit>]
+## If given, refuse to push <branch> unless it still points to <commit>.
 internal_git_push_atomic_all_remotes() {
-   local branch tag branch_tags_raw sorted_tags_raw
-   local -a existing_branches remote_list tip_tags branch_tag_list
+   local expected_branch expected_commit branch commit tag_refspecs_raw tag_refspec
+   local -a existing_branches remote_list refspecs tag_refspecs
+   local -A verified_tags
+
+   expected_branch="${1:-}"
+   expected_commit="${2:-}"
 
    remote_list=()
    internal_git_known_push_remotes remote_list
@@ -687,28 +695,40 @@ internal_git_push_atomic_all_remotes() {
       return 0
    fi
 
+   ## Push the verified objects, not the branch and tag names: another process
+   ## could move them between verification and push. '|| die' because errexit is
+   ## off if a caller uses '||' or 'if'.
+   refspecs=()
    ## Avoid verifying the same tag more than once.
-   tip_tags=()
+   verified_tags=()
    for branch in "${existing_branches[@]}"; do
-      internal_git_verify_ref "refs/heads/${branch}"
-      branch_tags_raw="$(git tag --points-at "refs/heads/${branch}")"
-      if [ -n "${branch_tags_raw}" ]; then
-         mapfile -t branch_tag_list <<< "${branch_tags_raw}"
-         tip_tags+=( "${branch_tag_list[@]}" )
+      commit="$(git rev-parse --verify --end-of-options "refs/heads/${branch}^{commit}")" \
+         || die 1 "${FUNCNAME[0]}: could not resolve 'refs/heads/${branch}'; refusing push."
+      if [ "${branch}" = "${expected_branch}" ] && [ "${commit}" != "${expected_commit}" ]; then
+         die 1 "${FUNCNAME[0]}: 'refs/heads/${branch}' moved from '${expected_commit}' to '${commit}' during verification; refusing push."
       fi
-   done
-   if [ "${#tip_tags[@]}" -gt 0 ]; then
-      sorted_tags_raw="$(printf '%s\n' "${tip_tags[@]}" | sort --unique)"
-      mapfile -t tip_tags <<< "${sorted_tags_raw}"
-   fi
-   for tag in "${tip_tags[@]}"; do
-      [ -n "${tag}" ] || continue
-      internal_git_verify_ref "refs/tags/${tag}"
+      internal_git_verify_object commit "${commit}" \
+         || die 1 "${FUNCNAME[0]}: commit signature verification failed for 'refs/heads/${branch}' (${commit}); refusing push."
+      refspecs+=( "${commit}:refs/heads/${branch}" )
+
+      tag_refspecs_raw="$(git --no-replace-objects for-each-ref --points-at="${commit}" --format='%(objectname):%(refname)' refs/tags)" \
+         || die 1 "${FUNCNAME[0]}: could not list tags at '${commit}'; refusing push."
+      if [ -z "${tag_refspecs_raw}" ]; then
+         die 1 "${FUNCNAME[0]}: no tag at tip of 'refs/heads/${branch}' (${commit}); refusing push."
+      fi
+      mapfile -t tag_refspecs <<< "${tag_refspecs_raw}"
+      for tag_refspec in "${tag_refspecs[@]}"; do
+         [ -z "${verified_tags["${tag_refspec}"]:-}" ] || continue
+         internal_git_verify_object tag "${tag_refspec%%:*}" \
+            || die 1 "${FUNCNAME[0]}: tag signature verification failed for '${tag_refspec#*:}' (${tag_refspec%%:*}); refusing push."
+         verified_tags["${tag_refspec}"]='true'
+         refspecs+=( "${tag_refspec}" )
+      done
    done
 
-   make_git_push_branches="${existing_branches[*]}" \
+   make_git_push_refspecs="${refspecs[*]}" \
    make_git_push_remotes="${remote_list[*]}" \
-      genmkfile git-tag-push
+      dry_run_or_run genmkfile git-push-refspecs
 }
 
 ## Creates and appends to package description files.
@@ -1977,9 +1997,17 @@ pkg_git_push_atomic() {
       return 0
    fi
 
-   dry_run_or_run genmkfile git-verify >/dev/null
+   local branch commit
+   ## 'genmkfile git-verify' checks HEAD. Make sure the checked out branch is
+   ## pushed as it was then. Empty if HEAD is detached.
+   branch="$(git symbolic-ref --quiet --short HEAD)" || branch=''
+   commit="$(git rev-parse --verify --end-of-options 'HEAD^{commit}')" \
+      || die 1 "${FUNCNAME[0]}: could not resolve HEAD; refusing push."
 
-   internal_git_push_atomic_all_remotes
+   dry_run_or_run genmkfile git-verify >/dev/null \
+      || die 1 "${FUNCNAME[0]}: verification of HEAD failed; refusing push."
+
+   internal_git_push_atomic_all_remotes "${branch}" "${commit}"
 }
 
 ## Does a similar job as pkg_git_push_atomic, but loops in the ai branches,
@@ -2054,7 +2082,7 @@ pkg_git_push_atomic_mirror() {
    for branch in "${existing_branches[@]}"; do
       commit="$(git rev-parse --verify --end-of-options "refs/heads/${branch}^{commit}")" \
          || die 1 "${FUNCNAME[0]}: could not resolve 'refs/heads/${branch}'; refusing push."
-      internal_git_verify_ref "${commit}" \
+      internal_git_verify_object commit "${commit}" \
          || die 1 "${FUNCNAME[0]}: commit signature verification failed for 'refs/heads/${branch}' (${commit}); refusing push."
       refspecs+=( "${commit}^{commit}:refs/heads/${branch}" )
    done

@@ -52,9 +52,13 @@ fi
 
 git fetch --jobs=200 -- origin
 
-git verify-commit refs/remotes/origin/master
+## Resolved once: another fetch could move the branch, and an unverified commit
+## must not be merged.
+origin_commit="$(git rev-parse --verify --end-of-options 'refs/remotes/origin/master^{commit}')"
 
-git merge --ff-only refs/remotes/origin/master
+git verify-commit "${origin_commit}"
+
+git merge --ff-only "${origin_commit}"
 
 git submodule sync --recursive >/dev/null
 
