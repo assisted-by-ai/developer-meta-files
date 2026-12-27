@@ -2031,7 +2031,7 @@ pkg_git_push_atomic_mirror() {
          die 1 "${FUNCNAME[0]}: remote '${DM_GITHUB_MIRROR}' push url '${mirror_url}' does not resolve to a single mirror-org repo; refusing push."
          ;;
    esac
-   if [ "${mirror_repo%.git}" != "${batch_current_package_reponame:-}" ]; then
+   if [ -z "${batch_current_package_reponame:-}" ] || [ "${mirror_repo%.git}" != "${batch_current_package_reponame}" ]; then
       die 1 "${FUNCNAME[0]}: remote '${DM_GITHUB_MIRROR}' push url '${mirror_url}' is not the mirror of '${batch_current_package_reponame:-}'; refusing push."
    fi
    true "mirror push url verified: '${mirror_url}'"
@@ -2047,14 +2047,15 @@ pkg_git_push_atomic_mirror() {
    fi
 
    ## Push the verified commit, not the branch name: another process could move the
-   ## branch between verification and push.
+   ## branch between verification and push. '^{commit}' because git push would
+   ## prefer a branch or tag named like the bare hash.
    refspecs=()
    for branch in "${existing_branches[@]}"; do
       commit="$(git rev-parse --verify --end-of-options "refs/heads/${branch}^{commit}")" \
          || die 1 "${FUNCNAME[0]}: could not resolve 'refs/heads/${branch}'; refusing push."
       internal_git_verify_ref "${commit}" \
          || die 1 "${FUNCNAME[0]}: commit signature verification failed for 'refs/heads/${branch}' (${commit}); refusing push."
-      refspecs+=( "${commit}:refs/heads/${branch}" )
+      refspecs+=( "${commit}^{commit}:refs/heads/${branch}" )
    done
 
    dry_run_or_run git -c http.followRedirects=false push --atomic --porcelain \
