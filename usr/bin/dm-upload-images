@@ -28,7 +28,7 @@ if ! declare -F was_executed >/dev/null; then
 fi
 
 ## Build upload_file_list (reset) for ONE image file: the image plus its
-## signatures, torrent and checksums. Called once per (file, location) pair from
+## signatures, SBOM, torrent and checksums. Called once per (file, location) pair from
 ## main so each image is uploaded to its own destination.
 show_files() {
    local file_name_item="$1"
@@ -61,6 +61,11 @@ show_files() {
       upload_file_list+=("${file_name_item}.dm-buildinfo")
       upload_file_list+=("${file_name_item}.dm-buildinfo.asc")
       upload_file_list+=("${file_name_item}.dm-buildinfo.sig")
+      ## Every such image has an SBOM too. Listed unconditionally, so that the
+      ## 'test -f' loop below refuses to upload an image without its SBOM.
+      upload_file_list+=("${file_name_item}.cdx.json")
+      upload_file_list+=("${file_name_item}.cdx.json.asc")
+      upload_file_list+=("${file_name_item}.cdx.json.sig")
    fi
 
    upload_file_list+=("${file_name_item}.torrent")

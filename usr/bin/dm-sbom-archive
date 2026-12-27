@@ -5,7 +5,8 @@
 
 ## AI-Assisted
 
-## Generates SBOMs for built binary packages.
+## Generates SBOMs for built binary packages and commits them, together with the
+## source-level SBOMs 'genmkfile sbom' wrote to the same directory.
 
 ## provides was_executed
 # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/check_runtime.bsh
@@ -161,8 +162,9 @@ sbom_archive_one() {
   fi
 
   serial="$(sbom_archive_serial "${package_name}" "${package_version}" \
-    "${package_arch}")"
-  timestamp="$(date --utc --date="@${source_date_epoch}" +%Y-%m-%dT%H:%M:%SZ)"
+    "${package_arch}")" || return 1
+  timestamp="$(date --utc --date="@${source_date_epoch}" +%Y-%m-%dT%H:%M:%SZ)" \
+    || return 1
 
   ## Epoch is stripped from version so the filename is identical to that of
   ## the .deb except for the extension.
@@ -280,31 +282,32 @@ sbom_archive_commit() {
     commit --quiet --message "${message}" -- "${commit_scope[@]}"
 }
 
-## Archive every binary package of the package in the current directory, then
-## commit.
-sbom_archive_run() {
+## Archive every binary package of the package in the current directory. A failing
+## package does not stop the remaining ones; returns 1 if any failed.
+##
+## Called on the LHS of '||', where errexit is off: check every failure explicitly.
+sbom_archive_binaries() {
   local repo_dir="$1"
   local archive_dir="$2"
+  local package_version="$3"
 
   local control_file='debian/control'
-  [ -f "${control_file}" ] || return 0
 
   if [ ! -d "${repo_dir}/dists" ]; then
-    printf '%s\n' "ERROR: sbom_archive_run: reprepro repo not found at '${repo_dir}'." >&2
+    printf '%s\n' "ERROR: sbom_archive_binaries: reprepro repo not found at '${repo_dir}'." >&2
     return 1
   fi
 
-  local codename native_arch package_version source_package_name source_date_epoch arch_list_str
-  codename="$(sbom_archive_codename "${repo_dir}")"
-  native_arch="$(dpkg --print-architecture)"
-  package_version="$(dpkg-parsechangelog --show-field Version)"
-  source_package_name="$(dpkg-parsechangelog --show-field Source)"
-  source_date_epoch="$(dpkg-parsechangelog --show-field Timestamp)"
+  local codename native_arch source_date_epoch arch_list_str stanza_list_str
+  codename="$(sbom_archive_codename "${repo_dir}")" || return 1
+  native_arch="$(dpkg --print-architecture)" || return 1
+  source_date_epoch="$(dpkg-parsechangelog --show-field Timestamp)" || return 1
   arch_list_str="${make_cross_build_platform_list:-${native_arch}}"
-
-  local stanza_list_str line package_name binary_architecture build_arch
   stanza_list_str="$(grep-dctrl --show-field=Package,Architecture '' \
-    "${control_file}")"
+    "${control_file}")" || return 1
+
+  local line package_name binary_architecture build_arch rc
+  rc=0
   package_name=""
   binary_architecture=""
   while IFS= read -r line; do
@@ -318,21 +321,41 @@ sbom_archive_run() {
           sbom_archive_if_present \
             "${repo_dir}" "${codename}" "${package_name}" \
             "${package_version}" all "${native_arch}" "${source_date_epoch}" \
-            "${archive_dir}"
+            "${archive_dir}" || rc=1
         else
           for build_arch in ${arch_list_str}; do
             sbom_archive_if_present \
               "${repo_dir}" "${codename}" "${package_name}" \
               "${package_version}" "${build_arch}" "${build_arch}" \
-              "${source_date_epoch}" "${archive_dir}"
+              "${source_date_epoch}" "${archive_dir}" || rc=1
           done
         fi
         ;;
     esac
   done <<< "${stanza_list_str}"
+  return "${rc}"
+}
+
+## Archive every binary package of the package in the current directory, then
+## commit. Commits what was written even if a package failed, so that it is not
+## swept into the next package's commit.
+sbom_archive_run() {
+  local repo_dir="$1"
+  local archive_dir="$2"
+
+  [ -f 'debian/control' ] || return 0
+
+  local package_version source_package_name rc
+  package_version="$(dpkg-parsechangelog --show-field Version)"
+  source_package_name="$(dpkg-parsechangelog --show-field Source)"
+
+  rc=0
+  sbom_archive_binaries "${repo_dir}" "${archive_dir}" "${package_version}" \
+    || rc=1
 
   sbom_archive_commit "${archive_dir}" \
     "sbom: ${source_package_name} ${package_version}"
+  return "${rc}"
 }
 
 main() {

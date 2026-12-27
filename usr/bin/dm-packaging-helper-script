@@ -2187,29 +2187,6 @@ pkg_git_debinstfile() {
    return 0
 }
 
-## Generates an SBOM for a package.
-pkg_git_sbom() {
-   local msg
-
-   ## Non-package repos don't need an SBOM.
-   if [ ! -f 'debian/control' ]; then
-      return 0
-   fi
-
-   dry_run_or_run genmkfile sbom
-
-   if repo_skip 'derivative-maker'; then
-      dry_run_or_run genmkfile debinstfile
-   fi
-
-   msg='generate SBOM'
-   dry_run_or_run git add -- 'usr/share/sbom' || true
-   dry_run_or_run git add -- 'debian/*.install' || true
-   git_commit_pathspecs "${msg}" 'usr/share/sbom' 'debian/*.install'
-   dry_run_or_run git status
-   return 0
-}
-
 ## Commits changes to packaging-related files for all repos.
 pkg_git_commit_packaging() {
    local msg
@@ -2722,24 +2699,24 @@ pkg_need_version_bump_do() {
    return 0
 }
 
-## Generate and save a per-.deb CycloneDX SBOM for every binary package of the
-## current repo, from a local reprepro repository.
+## Archive the source-level SBOM ('genmkfile sbom') and the per-.deb SBOMs
+## (dm-sbom-archive, from the local reprepro repository) of the current repo in
+## one local git repo. Runs on the LHS of '||', where errexit is off, so each
+## failure is collected explicitly.
 pkg_sbom_archive() {
-   local archive_dir repo_dir
+   local archive_dir repo_dir rc
 
    ## Non-package repos don't have debs to build SBOMs for.
    [ -f debian/control ] || return 0
 
-   ## debsbom might legitimately be missing. This function is best-effort only.
-   if ! has debsbom; then
-      true "INFO: ${FUNCNAME[0]}: debsbom not installed; skipping resolved SBOM archive (local provenance only)."
-      return 0
-   fi
-
    archive_dir="${dist_sbom_archive_dir:-${HOME}/sourcesown/dist-sbom}"
    repo_dir="${dist_apt_repository_folder:-${local_apt_repository_base:-/srv/derivative-maker${dist_build_slot:+/${dist_build_slot}}}/aptrepo_local/${derivative_repository_name}}"
 
-   "${MYDIR}/dm-sbom-archive" "${repo_dir}" "${archive_dir}"
+   rc=0
+   dist_sbom_archive_dir="${archive_dir}" genmkfile sbom || rc=1
+   ## Commits the source-level SBOM too, even if a per-.deb SBOM fails.
+   "${MYDIR}/dm-sbom-archive" "${repo_dir}" "${archive_dir}" || rc=1
+   return "${rc}"
 }
 
 ## For all packages that have modifications since the last changelog bump:
@@ -2750,6 +2727,7 @@ pkg_sbom_archive() {
 ## * Pushes the changes to Git
 ## * Builds the package
 ## * Adds the built package to a reprepro repository
+## * Archives the source and package SBOMs
 ## * Cleans up after the build
 ##
 ## For non-package repos, tag and push.
@@ -2832,7 +2810,7 @@ pkg_need_version_bump_and_pkg_build_and_reprepro_add() {
    dry_run_or_run genmkfile reprepro-remove
    dry_run_or_run genmkfile reprepro-add
    dry_run_or_run pkg_sbom_archive \
-      || log warn "pkg_sbom_archive failed, continuing to deb-cleanup anyway."
+      || log warn "pkg_sbom_archive failed, SBOM archive is INCOMPLETE for ${batch_current_package_reponame}. Continuing to deb-cleanup anyway."
    dry_run_or_run genmkfile deb-cleanup
 
    return 0

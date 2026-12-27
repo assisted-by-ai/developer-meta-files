@@ -498,10 +498,19 @@ Please donate! [C]
    sync
 }
 
+## Publish this build's image SBOM as a signed sidecar next to an image. The SBOM
+## is legally required, so an image without one must not be released.
 copy_and_sign_sbom() {
-   local file_item target
+   local file_item
    file_item="$1"
-   [ -f "${binary_image_raw_file}.cdx.json" ] || return 0
+   if [ "${dist_build_type_long:-}" = "custom-workstation" ]; then
+      true "INFO: ${FUNCNAME[0]}: custom-workstation ships an empty image, there is nothing to list in an SBOM."
+      return 0
+   fi
+   if [ ! -s "${binary_image_raw_file}.cdx.json" ]; then
+      error "image SBOM '${binary_image_raw_file}.cdx.json' is missing or empty, refusing to release '${file_item}'. It is written by build-steps.d/*_run-chroot-scripts-post-d, was that step or 76_sbom skipped?"
+      return 1
+   fi
    safe-rm --force -- "${file_item}.cdx.json"
    cp -- "${binary_image_raw_file}.cdx.json" "${file_item}.cdx.json"
    sign_and_verify_all "${file_item}.cdx.json"
@@ -633,9 +642,6 @@ signatures_create() {
          copy_and_sign_sbom "${file_item}"
       fi
    done
-
-   ## Original SBOM copy is no longer needed.
-   safe-rm --force -- "${binary_image_raw_file}.cdx.json"
 }
 
 legal_files_copy() {
