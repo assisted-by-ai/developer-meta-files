@@ -54,9 +54,9 @@ git fetch --jobs=200 -- origin
 
 ## Resolved once: another fetch could move the branch, and an unverified commit
 ## must not be merged.
-origin_commit="$(git rev-parse --verify --end-of-options 'refs/remotes/origin/master^{commit}')"
-
 ## --no-replace-objects: 'git replace' could substitute another commit.
+origin_commit="$(git --no-replace-objects rev-parse --verify --end-of-options 'refs/remotes/origin/master^{commit}')"
+
 git --no-replace-objects verify-commit "${origin_commit}"
 
 git --no-replace-objects merge --ff-only "${origin_commit}"

@@ -43,7 +43,9 @@ dist-ai-tests:
   ## 'debsbom --from-pkglist' resolution against a fixture reprepro index; each is a
   ## hard requirement (the test FATALs, not skips, if absent). debsbom pulls in
   ## apt-backports below; its own deps resolve from trixie main.
-  apt-packages: "jq python3-yaml python3-apt shellcheck shfmt safe-rm curl pre-commit-hooks pv xz-utils dpkg-dev dctrl-tools strip-nondeterminism dosfstools mtools xxd mypy reuse debsbom uuid-runtime python3-cyclonedx-lib"
+  ## openssh-client: ssh-keygen, for the tests that sign git objects with a
+  ## throwaway ssh key.
+  apt-packages: "jq python3-yaml python3-apt shellcheck shfmt safe-rm curl pre-commit-hooks pv xz-utils dpkg-dev dctrl-tools strip-nondeterminism dosfstools mtools xxd mypy reuse debsbom uuid-runtime python3-cyclonedx-lib openssh-client"
   ## debsbom is packaged only in trixie-backports; enable it for the apt install.
   apt-backports: true
   ## The developer-meta-files-tests (style gate, dm-review-branch) and
