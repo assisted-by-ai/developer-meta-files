@@ -237,20 +237,22 @@ sbom_archive_one() {
 }
 
 ## Commit the archive to its local git repo.
+##
+## Called on the LHS of '||', where errexit is off: check every failure explicitly.
 sbom_archive_commit() {
   local archive_dir="$1"
   local message="$2"
 
-  mkdir --parents -- "${archive_dir}"
+  mkdir --parents -- "${archive_dir}" || return 1
   if [ ! -d "${archive_dir}/.git" ]; then
-    git -C "${archive_dir}" init --quiet
+    git -C "${archive_dir}" init --quiet || return 1
   fi
   local gitignore="${archive_dir}/.gitignore"
   if [ -L "${gitignore}" ]; then
     printf '%s\n' "ERROR: sbom_archive_commit: '${gitignore}' is a symlink; refusing to write." >&2
     return 1
   fi
-  append-once "${gitignore}" '.dm-sbom-stage.*'
+  append-once "${gitignore}" '.dm-sbom-stage.*' || return 1
   ## Stage and commit ONLY this tool's own artifacts: the gitignore plus any flat
   ## top-level SBOMs. ':(glob)' keeps '*' from crossing '/', so a '.dm-sbom-stage.*/'
   ## residue subtree and any foreign file are excluded. Never 'add --all', which would
@@ -271,12 +273,12 @@ sbom_archive_commit() {
   local sbom_matches
   local -a commit_scope
   sbom_matches="$(git -C "${archive_dir}" ls-files --cached --others \
-    --exclude-standard -- ':(glob)*.cdx.json')"
+    --exclude-standard -- ':(glob)*.cdx.json')" || return 1
   commit_scope=( .gitignore )
   if [ -n "${sbom_matches}" ]; then
     commit_scope+=( ':(glob)*.cdx.json' )
   fi
-  git -C "${archive_dir}" add -- "${commit_scope[@]}"
+  git -C "${archive_dir}" add -- "${commit_scope[@]}" || return 1
   if git -C "${archive_dir}" diff --cached --quiet -- "${commit_scope[@]}"; then
     return 0
   fi
