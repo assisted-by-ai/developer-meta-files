@@ -2701,22 +2701,25 @@ pkg_need_version_bump_do() {
 
 ## Archive the source-level SBOM ('genmkfile sbom') and the per-.deb SBOMs
 ## (dm-sbom-archive, from the local reprepro repository) of the current repo in
-## one local git repo. Runs on the LHS of '||', where errexit is off, so each
-## failure is collected explicitly.
+## one local git repo. Any failure aborts the build. Image SBOMs are archived by
+## dm-prepare-release, in a repo of their own.
 pkg_sbom_archive() {
    local archive_dir repo_dir rc
 
    ## Non-package repos don't have debs to build SBOMs for.
    [ -f debian/control ] || return 0
 
-   archive_dir="${dist_sbom_archive_dir:-${HOME}/sourcesown/dist-sbom}"
+   archive_dir="${dist_sbom_packages_dir:-${HOME}/sourcesown/dist-sbom-packages}"
    repo_dir="${dist_apt_repository_folder:-${local_apt_repository_base:-/srv/derivative-maker${dist_build_slot:+/${dist_build_slot}}}/aptrepo_local/${derivative_repository_name}}"
 
    rc=0
-   dist_sbom_archive_dir="${archive_dir}" genmkfile sbom || rc=1
+   dist_sbom_packages_dir="${archive_dir}" genmkfile sbom || rc=1
    ## Commits the source-level SBOM too, even if a per-.deb SBOM fails.
-   "${MYDIR}/dm-sbom-archive" "${repo_dir}" "${archive_dir}" || rc=1
-   return "${rc}"
+   "${MYDIR}/dm-sbom-archive" packages "${repo_dir}" "${archive_dir}" || rc=1
+   if [ "${rc}" -ne 0 ]; then
+      ## The version is already bumped, so rerunning the build skips this package.
+      die 1 "SBOM archive is incomplete for '${batch_current_package_reponame}', see above. After fixing the cause, run: ${0##*/} --no-batch --repo ${batch_current_package_reponame} pkg_sbom_archive"
+   fi
 }
 
 ## For all packages that have modifications since the last changelog bump:
@@ -2784,6 +2787,13 @@ pkg_need_version_bump_and_pkg_build_and_reprepro_add() {
 
    true "INFO: ${FUNCNAME[0]}: needs version bump: ${batch_current_package_reponame}"
 
+   ## Checked before the version bump: it pushes a signed tag, and a rerun skips an
+   ## already bumped package, which would then never get its SBOMs. debsbom is only
+   ## a Recommends, as it is not in Debian stable.
+   if ! has debsbom; then
+      die 1 "debsbom is not installed, refusing to build '${batch_current_package_reponame}' without an SBOM. Install it from Debian backports."
+   fi
+
    ## REMINDER: automatic README (re)generation is available but disabled.
    #pkg_readme_creator_do
    #pkg_readme_creator_commit
@@ -2809,8 +2819,7 @@ pkg_need_version_bump_and_pkg_build_and_reprepro_add() {
    dry_run_or_run genmkfile deb-pkg
    dry_run_or_run genmkfile reprepro-remove
    dry_run_or_run genmkfile reprepro-add
-   dry_run_or_run pkg_sbom_archive \
-      || log warn "pkg_sbom_archive failed, SBOM archive is INCOMPLETE for ${batch_current_package_reponame}. Continuing to deb-cleanup anyway."
+   dry_run_or_run pkg_sbom_archive
    dry_run_or_run genmkfile deb-cleanup
 
    return 0
