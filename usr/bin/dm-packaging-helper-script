@@ -666,14 +666,14 @@ internal_git_verify_object() {
    esac
 }
 
-## Args: [<branch> <commit>]
-## If given, refuse to push <branch> unless it still points to <commit>.
+## Args: [<branch ref> <commit>]
+## If given, refuse to push <branch ref> unless it still points to <commit>.
 internal_git_push_atomic_all_remotes() {
-   local expected_branch expected_commit branch commit tag_refspecs_raw tag_refspec
+   local expected_ref expected_commit branch commit tag_refspecs_raw tag_refspec
    local -a existing_branches remote_list refspecs tag_refspecs
    local -A verified_tags
 
-   expected_branch="${1:-}"
+   expected_ref="${1:-}"
    expected_commit="${2:-}"
 
    remote_list=()
@@ -698,13 +698,14 @@ internal_git_push_atomic_all_remotes() {
    ## Push the verified objects, not the branch and tag names: another process
    ## could move them between verification and push. '|| die' because errexit is
    ## off if a caller uses '||' or 'if'.
+   ## 'genmkfile git-push-refspecs' does not look up names either.
    refspecs=()
    ## Avoid verifying the same tag more than once.
    verified_tags=()
    for branch in "${existing_branches[@]}"; do
       commit="$(git rev-parse --verify --end-of-options "refs/heads/${branch}^{commit}")" \
          || die 1 "${FUNCNAME[0]}: could not resolve 'refs/heads/${branch}'; refusing push."
-      if [ "${branch}" = "${expected_branch}" ] && [ "${commit}" != "${expected_commit}" ]; then
+      if [ "refs/heads/${branch}" = "${expected_ref}" ] && [ "${commit}" != "${expected_commit}" ]; then
          die 1 "${FUNCNAME[0]}: 'refs/heads/${branch}' moved from '${expected_commit}' to '${commit}' during verification; refusing push."
       fi
       internal_git_verify_object commit "${commit}" \
@@ -1997,17 +1998,22 @@ pkg_git_push_atomic() {
       return 0
    fi
 
-   local branch commit
+   local head_ref commit
    ## 'genmkfile git-verify' checks HEAD. Make sure the checked out branch is
    ## pushed as it was then. Empty if HEAD is detached.
-   branch="$(git symbolic-ref --quiet --short HEAD)" || branch=''
+   head_ref="$(git symbolic-ref --quiet HEAD)" || head_ref=''
    commit="$(git rev-parse --verify --end-of-options 'HEAD^{commit}')" \
       || die 1 "${FUNCNAME[0]}: could not resolve HEAD; refusing push."
 
    dry_run_or_run genmkfile git-verify >/dev/null \
       || die 1 "${FUNCNAME[0]}: verification of HEAD failed; refusing push."
 
-   internal_git_push_atomic_all_remotes "${branch}" "${commit}"
+   if [ "$(git symbolic-ref --quiet HEAD || true)" != "${head_ref}" ] \
+      || [ "$(git rev-parse --verify --end-of-options 'HEAD^{commit}')" != "${commit}" ]; then
+      die 1 "${FUNCNAME[0]}: HEAD moved during verification; refusing push."
+   fi
+
+   internal_git_push_atomic_all_remotes "${head_ref}" "${commit}"
 }
 
 ## Does a similar job as pkg_git_push_atomic, but loops in the ai branches,

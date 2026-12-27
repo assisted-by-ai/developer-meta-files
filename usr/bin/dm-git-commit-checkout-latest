@@ -56,9 +56,10 @@ git fetch --jobs=200 -- origin
 ## must not be merged.
 origin_commit="$(git rev-parse --verify --end-of-options 'refs/remotes/origin/master^{commit}')"
 
-git verify-commit "${origin_commit}"
+## --no-replace-objects: 'git replace' could substitute another commit.
+git --no-replace-objects verify-commit "${origin_commit}"
 
-git merge --ff-only "${origin_commit}"
+git --no-replace-objects merge --ff-only "${origin_commit}"
 
 git submodule sync --recursive >/dev/null
 
