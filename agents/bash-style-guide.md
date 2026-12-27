@@ -727,13 +727,11 @@ tool on a verified denylist:
 
 - `git check-ref-format` -- `git check-ref-format -- <ref>` exits 129.
 
-Verified rejecters that the gate does not check:
-
-- `unicode-show` -- takes `--` as a file name and exits 2.
-- `stecho` -- prints `--`, like `echo`.
+`stecho` is a verified rejecter that the gate does not check: it prints
+`--`, like `echo`.
 
 `stcat`, `stcatn`, `stprint`, `sttee`, `stsponge`, `strip-markup`,
-`sanitize-string` and `sanitize-echo` accept `--`.
+`sanitize-string`, `sanitize-echo` and `unicode-show` accept `--`.
 
 Extend the denylist only after confirming against the
 actual binary. NB: `echo` also mishandles `--` (prints it
