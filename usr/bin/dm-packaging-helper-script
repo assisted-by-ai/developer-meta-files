@@ -2765,7 +2765,7 @@ pkg_sbom_archive() {
    "${MYDIR}/dm-sbom-archive" packages "${repo_dir}" "${archive_dir}" || rc=1
    if [ "${rc}" -ne 0 ]; then
       ## The version is already bumped, so rerunning the build skips this package.
-      die 1 "SBOM archive is incomplete for '${batch_current_package_reponame}', see above. After fixing the cause, run: ${0##*/} --no-batch --repo ${batch_current_package_reponame} pkg_sbom_archive"
+      die 1 "SBOM archive is incomplete for '${batch_current_package_reponame}', see above. After fixing the cause, run: ${0##*/} --no-batch --repo ${batch_current_package_reponame} pkg_sbom_archive -- then run 'genmkfile deb-cleanup' in that repository"
    fi
 }
 
