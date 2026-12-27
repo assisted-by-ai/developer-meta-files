@@ -103,7 +103,8 @@ sbom_archive_present() {
   [ "${total_match_count}" -gt 0 ]
 }
 
-## Archive one binary package's SBOM if it is in the repo for this arch.
+## Archive one binary package's SBOM if it is in the repo for this arch. Sets the
+## caller's binary_found to 'true' if it is.
 sbom_archive_if_present() {
   local repo_dir="$1"
   local codename="$2"
@@ -120,6 +121,8 @@ sbom_archive_if_present() {
     "${package_arch}" || present_status=$?
   case "${present_status}" in
     0)
+      # shellcheck disable=SC2034  ## read by sbom_archive_binaries
+      binary_found='true'
       ;;
     1)
       printf '%s\n' "INFO: sbom_archive_if_present: '${package_name}' ${package_version} ${package_arch} not in the repo, skipping."
@@ -312,8 +315,9 @@ sbom_archive_binaries() {
   stanza_list_str="$(grep-dctrl --show-field=Package,Architecture '' \
     "${control_file}")" || return 1
 
-  local line package_name binary_architecture build_arch rc
+  local line package_name binary_architecture build_arch binary_found rc
   rc=0
+  binary_found='false'
   package_name=""
   binary_architecture=""
   while IFS= read -r line; do
@@ -339,6 +343,11 @@ sbom_archive_binaries() {
         ;;
     esac
   done <<< "${stanza_list_str}"
+  ## For example a repair run after the checkout moved on to another version.
+  if [ "${rc}" -eq 0 ] && [ "${binary_found}" = 'false' ]; then
+    printf '%s\n' "ERROR: sbom_archive_binaries: '${repo_dir}' has no binary package of version ${package_version}. Check out the published version." >&2
+    return 1
+  fi
   return "${rc}"
 }
 
