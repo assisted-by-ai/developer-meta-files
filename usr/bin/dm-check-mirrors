@@ -39,7 +39,7 @@ as_user="sudo --non-interactive -u checkmirrors"
 
 ${as_user} touch /home/checkmirrors/version.txt
 
-${as_user} scurl ${curl_built_in_args} --fail --url "https://www.whonix.org/wiki/api/version-stable" --output /home/checkmirrors/version.txt --silent
+${as_user} scurl ${curl_built_in_args} --fail --url "https://www.whonix.org/wiki/api/version-stable.txt" --output /home/checkmirrors/version.txt --silent
 
 version=$(stcat /home/checkmirrors/version.txt)
 
