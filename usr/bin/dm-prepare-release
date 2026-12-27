@@ -386,10 +386,15 @@ libvirt_compress() {
       return 0
    fi
 
-   for file_name_item_full_path in "${file_list_compress_full_path[@]}" ; do
-      ## Save disk space.
-      ## Delete raw and ova images in ${dist_binary_build_folder} after xz archive has been created.
-      safe-rm --force -- "${file_name_item_full_path}"
+   compressed_input_list=("${file_list_compress_full_path[@]}")
+}
+
+## Save disk space. Runs last: libvirt_compress recreates the archive on a rerun
+## and needs its inputs, so they must survive a failure in a later step.
+compressed_inputs_delete() {
+   local file_item
+   for file_item in "${compressed_input_list[@]}" ; do
+      safe-rm --force -- "${file_item}"
    done
 }
 
@@ -729,11 +734,15 @@ main() {
       return 0
    fi
 
+   ## Set by libvirt_compress.
+   compressed_input_list=()
+
    installer_dist
    libvirt_compress
    virtualbox_export
    windows_installer
    signatures_create
+   compressed_inputs_delete
    sync
 }
 
