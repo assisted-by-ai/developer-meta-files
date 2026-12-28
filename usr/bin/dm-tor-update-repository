@@ -82,8 +82,47 @@ tpo_package_compare() {
   fi
 }
 
+## Sets 'update_needed' and 'rollback_detected'. Checks every architecture that
+## dm-get-tor-from-tpo-repo mirrors, a rebuild can be for a single one.
+tpo_packages_check() {
+  local local_dists_folder remote_lists_prefix architecture package \
+    local_packages_file remote_packages_file tpo_package_state
+  local_dists_folder="$1"
+  remote_lists_prefix="$2"
+  update_needed=''
+  rollback_detected=''
+
+  for architecture in amd64 arm64; do
+    local_packages_file="${local_dists_folder}/main/binary-${architecture}/Packages"
+    remote_packages_file="${remote_lists_prefix}_main_binary-${architecture}_Packages"
+    test -r "${local_packages_file}"
+    test -r "${remote_packages_file}"
+    ## To guard against non-malicious formatting issues such as tabs and CRLF.
+    unicode-show "${local_packages_file}"
+    unicode-show "${remote_packages_file}"
+
+    for package in tor lyrebird; do
+      tpo_package_compare "${package}" "${local_packages_file}" "${remote_packages_file}"
+      case "${tpo_package_state}" in
+        newer)
+          true "INFO: Remote '${package}' version for '${architecture}' is newer than ours."
+          update_needed='true'
+          ;;
+        older)
+          true "ERROR: Remote '${package}' version for '${architecture}' is OLDER than local version! Possible rollback attack?"
+          rollback_detected='true'
+          ;;
+        same)
+          true "INFO: Remote '${package}' version for '${architecture}' matches local version, OK."
+          ;;
+      esac
+    done
+  done
+}
+
 dm_tor_update_repository() {
-  local package tpo_package_state update_needed rollback_detected
+  local update_needed rollback_detected local_repository_dists_folder \
+    remote_repository_lists_prefix
 
   ## Instructions:
   ##
@@ -122,36 +161,15 @@ dm_tor_update_repository() {
         --buildplace "${cow_folder}" \
         --save-after-login \
         -- \
-        /usr/bin/apt-get "${DIST_APTGETOPT[@]}" update
+        /usr/bin/apt-get "${DIST_APTGETOPT[@]}" \
+          --option APT::Architectures::=amd64 \
+          --option APT::Architectures::=arm64 \
+          update
 
-  #local_repository_packages_file="${derivative_maker_source_code_dir}/../derivative-binary/aptrepo_local/kicksecure/dists/local/main/binary-amd64/Packages"
-  local_repository_packages_file="${derivative_maker_source_code_dir}/../derivative-binary/aptrepo_remote/kicksecure/dists/${dist_build_apt_stable_release}-developers/main/binary-amd64/Packages"
-  test -r "${local_repository_packages_file}"
-  ## To guard against non-malicious formatting issues such as tabs and CRLF.
-  unicode-show "${local_repository_packages_file}"
+  local_repository_dists_folder="${derivative_maker_source_code_dir}/../derivative-binary/aptrepo_remote/kicksecure/dists/${dist_build_apt_stable_release}-developers"
+  remote_repository_lists_prefix="${base_folder}/var/lib/apt/lists/127.0.0.1:9977_tpo_dists_${dist_build_apt_stable_release}"
 
-  cowbuilder_repository_packages_file="${base_folder}/var/lib/apt/lists/127.0.0.1:9977_tpo_dists_${dist_build_apt_stable_release}_main_binary-amd64_Packages"
-  test -r "${cowbuilder_repository_packages_file}"
-  unicode-show "${cowbuilder_repository_packages_file}"
-
-  update_needed=''
-  rollback_detected=''
-  for package in tor lyrebird; do
-    tpo_package_compare "${package}" "${local_repository_packages_file}" "${cowbuilder_repository_packages_file}"
-    case "${tpo_package_state}" in
-      newer)
-        true "INFO: Remote '${package}' version is newer than ours."
-        update_needed='true'
-        ;;
-      older)
-        true "ERROR: Remote '${package}' version is OLDER than local version! Possible rollback attack?"
-        rollback_detected='true'
-        ;;
-      same)
-        true "INFO: Remote '${package}' version matches local version, OK."
-        ;;
-    esac
-  done
+  tpo_packages_check "${local_repository_dists_folder}" "${remote_repository_lists_prefix}"
 
   ## dm-get-tor-from-tpo-repo downloads all of them, so one rollback stops all.
   if [ "${rollback_detected}" = 'true' ]; then
