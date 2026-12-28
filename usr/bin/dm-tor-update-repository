@@ -53,7 +53,7 @@ tpo_package_compare() {
   remote_version="${remote_version_list[0]}"
   check_is_not_empty_and_only_one_line remote_version
   ## 'dpkg --compare-versions' below cannot tell invalid from not matching.
-  dpkg --validate-version "${remote_version}"
+  dpkg --validate-version -- "${remote_version}"
   true "INFO: Remote '${package}' version: '${remote_version}'"
 
   deb822_extract "${local_packages_file}" local_version_list Version "Package|^${package}$"
@@ -70,12 +70,12 @@ tpo_package_compare() {
   fi
   local_version="${local_version_list[0]}"
   check_is_not_empty_and_only_one_line local_version
-  dpkg --validate-version "${local_version}"
+  dpkg --validate-version -- "${local_version}"
   true "INFO:  Local '${package}' version: '${local_version}'"
 
-  if dpkg --compare-versions "${local_version}" lt "${remote_version}"; then
+  if dpkg --compare-versions -- "${local_version}" lt "${remote_version}"; then
     tpo_package_state='newer'
-  elif dpkg --compare-versions "${local_version}" gt "${remote_version}"; then
+  elif dpkg --compare-versions -- "${local_version}" gt "${remote_version}"; then
     tpo_package_state='older'
   else
     tpo_package_state='same'
