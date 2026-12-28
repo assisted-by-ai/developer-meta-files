@@ -46,22 +46,31 @@ tpo_package_compare() {
   remote_version_list=()
 
   deb822_extract "${remote_packages_file}" remote_version_list Version "Package|^${package}$"
-  if [ -z "${remote_version_list[0]-}" ]; then
-    true "ERROR: Remote '${package}' version could not be detected!"
+  if [ "${#remote_version_list[@]}" -ne 1 ]; then
+    true "ERROR: Expected one remote '${package}' version, found: ${#remote_version_list[@]}"
     exit 1
   fi
   remote_version="${remote_version_list[0]}"
   check_is_not_empty_and_only_one_line remote_version
+  ## 'dpkg --compare-versions' below cannot tell invalid from not matching.
+  dpkg --validate-version "${remote_version}"
   true "INFO: Remote '${package}' version: '${remote_version}'"
 
   deb822_extract "${local_packages_file}" local_version_list Version "Package|^${package}$"
-  if [ -z "${local_version_list[0]-}" ]; then
+  ## Our repository always has tor. Without it, the file is not usable and there
+  ## would be no rollback check.
+  if [ "${#local_version_list[@]}" -eq 0 ] && [ "${package}" != 'tor' ]; then
     true "INFO: '${package}' is not in our repository yet."
     tpo_package_state='newer'
     return 0
   fi
+  if [ "${#local_version_list[@]}" -ne 1 ]; then
+    true "ERROR: Expected one local '${package}' version, found: ${#local_version_list[@]}"
+    exit 1
+  fi
   local_version="${local_version_list[0]}"
   check_is_not_empty_and_only_one_line local_version
+  dpkg --validate-version "${local_version}"
   true "INFO:  Local '${package}' version: '${local_version}'"
 
   if dpkg --compare-versions "${local_version}" lt "${remote_version}"; then
@@ -147,6 +156,7 @@ dm_tor_update_repository() {
   ## dm-get-tor-from-tpo-repo downloads all of them, so one rollback stops all.
   if [ "${rollback_detected}" = 'true' ]; then
     true 'ERROR: Not updating because of the rollback above.'
+    exit 1
   elif [ "${update_needed}" = 'true' ]; then
     dm-get-tor-from-tpo-repo
   else
