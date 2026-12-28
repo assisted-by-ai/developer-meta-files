@@ -18,6 +18,8 @@ MYDIR="$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )"
 cd -- "${MYDIR}"
 
 ## XXX: hardcoded path
+## Works on mounts that exist outside of this script.
+dist_build_keep_mount_namespace="true"
 source "${HOME}/derivative-maker/help-steps/pre"
 source "${HOME}/derivative-maker/help-steps/variables"
 # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/has.bsh
@@ -36,8 +38,8 @@ unmount_vdi_force() {
 
    sync || true
 
-   "${MYDIR}"/unprevent-daemons-from-starting || true
-   "${MYDIR}"/unchroot-raw || true
+   "${dist_source_help_steps_folder}"/unprevent-daemons-from-starting || true
+   "${dist_source_help_steps_folder}"/unchroot-raw || true
 
    ## Will be called if there is an error.
    ## || true to avoid more errors and to ensure

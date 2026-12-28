@@ -18,6 +18,8 @@ MYDIR="$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )"
 cd -- "${MYDIR}"
 
 ## XXX: hardcoded path
+## Works on mounts that exist outside of this script.
+dist_build_keep_mount_namespace="true"
 source "${HOME}/derivative-maker/help-steps/pre"
 source "${HOME}/derivative-maker/help-steps/variables"
 # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/has.bsh
