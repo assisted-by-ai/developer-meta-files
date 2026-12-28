@@ -38,7 +38,7 @@ unmount_vdi() {
 
    local pid_file guestmount_pid
    pid_file="${CHROOT_FOLDER}.guestmount.pid"
-   guestmount_pid="$(cat -- "${pid_file}")"
+   guestmount_pid="$(${SUDO_TO_ROOT} cat -- "${pid_file}")"
    ${SUDO_TO_ROOT} guestunmount "${CHROOT_FOLDER}"
    ## guestmount still writes to the disk after the unmount.
    timeout --kill-after=10 300 tail --pid="${guestmount_pid}" --follow /dev/null

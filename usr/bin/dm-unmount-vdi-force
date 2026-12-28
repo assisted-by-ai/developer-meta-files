@@ -49,8 +49,9 @@ unmount_vdi_force() {
    pid_file="${CHROOT_FOLDER}.guestmount.pid"
    ${SUDO_TO_ROOT} guestunmount "${CHROOT_FOLDER}" || true
    ## guestmount still writes to the disk after the unmount.
-   if guestmount_pid="$(cat -- "${pid_file}")"; then
-      timeout --kill-after=10 300 tail --pid="${guestmount_pid}" --follow /dev/null || true
+   ## The pid file stays if guestmount still runs, for another attempt.
+   if guestmount_pid="$(${SUDO_TO_ROOT} cat -- "${pid_file}")" \
+      && timeout --kill-after=10 300 tail --pid="${guestmount_pid}" --follow /dev/null; then
       safe-rm --force -- "${pid_file}" || true
    fi
    sync
