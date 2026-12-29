@@ -2795,6 +2795,8 @@ pkg_sbom_archive() {
    rc=0
    dist_sbom_packages_dir="${archive_dir}" dry_run_or_run genmkfile sbom || rc=1
    ## Commits the source-level SBOM too, even if a per-.deb SBOM fails.
+   ## Not forced to sign: relies on 'commit.gpgsign' in the global git configuration of
+   ## the maintainer, like the changelog bump commit.
    dry_run_or_run "${MYDIR}/dm-sbom-archive" packages "${repo_dir}" "${archive_dir}" || rc=1
    if [ "${rc}" -eq 0 ]; then
       ## Subshell: a 'die' in it must not skip the recovery command below.
