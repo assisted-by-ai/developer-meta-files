@@ -43,12 +43,10 @@ show_files() {
    upload_file_list+=("${file_name_item}")
    upload_file_list+=("${file_name_item}.asc")
 
-   if printf '%s\n' "${file_name_item}.sig" | grep dist-installer ; then
+   ## dm-prepare-release signs only this one with signify. Next to any other file,
+   ## a '.sig' is a leftover of an earlier build and does not match the file.
+   if [ "${file_name_item}" = "${binary_image_installer_dist_file}" ]; then
       upload_file_list+=("${file_name_item}.sig")
-   else
-      if test -f "${file_name_item}.sig" ; then
-         upload_file_list+=("${file_name_item}.sig")
-      fi
    fi
 
    ## dm-prepare-release writes no provenance sidecars for these three, but does
