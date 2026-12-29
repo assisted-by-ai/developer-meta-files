@@ -2753,18 +2753,20 @@ pkg_need_version_bump_do() {
 ##
 ## Called on the LHS of '||', where errexit is off: check every failure explicitly.
 internal_sbom_push() {
-   local archive_dir branch commit
+   local archive_dir head_ref commit
    archive_dir="$1"
 
    cd -- "${archive_dir}" || return 1
-   git remote add github-kicksecure "${DM_SBOM_PACKAGES_PUSH_URL}" 2>/dev/null || true
-   git remote set-url github-kicksecure "${DM_SBOM_PACKAGES_PUSH_URL}" || return 1
+   ## Not 'set-url': a 'pushurl' would stay and redirect the push.
+   git remote remove github-kicksecure 2>/dev/null || true
+   git remote add github-kicksecure "${DM_SBOM_PACKAGES_PUSH_URL}" || return 1
 
-   branch="$(git symbolic-ref --short HEAD)" || return 1
-   commit="$(git rev-parse --verify --end-of-options "refs/heads/${branch}^{commit}")" || return 1
+   ## Not '--short': ambiguous if a tag has the name of the branch.
+   head_ref="$(git symbolic-ref HEAD)" || return 1
+   commit="$(git rev-parse --verify --end-of-options "${head_ref}^{commit}")" || return 1
    internal_git_verify_object commit "${commit}" || return 1
 
-   make_git_push_refspecs="${commit}:refs/heads/${branch}" \
+   make_git_push_refspecs="${commit}:${head_ref}" \
    make_git_push_remotes='github-kicksecure' \
       genmkfile git-push-refspecs || return 1
 }
@@ -2787,12 +2789,12 @@ pkg_sbom_archive() {
    pkg_set_cross_build_platform_list
 
    rc=0
-   dist_sbom_packages_dir="${archive_dir}" genmkfile sbom || rc=1
+   dist_sbom_packages_dir="${archive_dir}" dry_run_or_run genmkfile sbom || rc=1
    ## Commits the source-level SBOM too, even if a per-.deb SBOM fails.
-   "${MYDIR}/dm-sbom-archive" packages "${repo_dir}" "${archive_dir}" || rc=1
+   dry_run_or_run "${MYDIR}/dm-sbom-archive" packages "${repo_dir}" "${archive_dir}" || rc=1
    if [ "${rc}" -eq 0 ]; then
       ## Subshell: a 'die' in it must not skip the recovery command below.
-      ( internal_sbom_push "${archive_dir}" ) || rc=1
+      ( dry_run_or_run internal_sbom_push "${archive_dir}" ) || rc=1
    fi
    if [ "${rc}" -ne 0 ]; then
       ## The version is already bumped, so rerunning the build skips this package.
