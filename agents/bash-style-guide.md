@@ -971,6 +971,16 @@ comments in `in-chroot-check` explain it. Call it as root. The package
 lists `helper-scripts` in `Depends:`, because a missing command reads as
 "not a chroot". Waiver: `## style-ok: allow-chroot-detection`.
 
+**R-095: Turn `pipefail` off around `#DEBHELPER#` in a maintainer script.**
+
+    set +o pipefail
+    #DEBHELPER#
+    set -o pipefail
+
+Why: config-package-dev inserts `dpkg-divert --list ... | grep -xFq ...`.
+`grep` exits at the first match, `dpkg-divert` can then die from `SIGPIPE`,
+and `pipefail` turns the match into "no such diversion".
+
 
 ## Workflow scripts
 
