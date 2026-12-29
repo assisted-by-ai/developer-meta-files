@@ -2842,15 +2842,18 @@ pkg_set_cross_build_platform_list() {
    export make_cross_build_platform_list
 }
 
-## Rejected: signing packages with debsign (make_use_debsign=true). Do not add it.
-## - It makes the published .dsc, .buildinfo, .changes and the Sources index
-##   non-reproducible. The .deb does not change.
-## - It adds no security, the APT repository metadata is signed:
-##   "doesn't bring more security in context of Whonix either"
-##   -- https://forums.whonix.org/t/end-to-end-signed-debs-debsign-debsig-and-dpkg-sig/3446/1
-## Also rejected, debsig and dpkg-sig. These change the .deb itself:
-##   "make the package non-deterministic since they embed the signatures into the package"
-##   -- same post
+## Settled: keep signing .dsc, .buildinfo and .changes with debsign. The signed APT
+## repository metadata does not cover the published .buildinfo and .changes. The .deb
+## does not change, so it stays reproducible.
+##
+## Rejected: debsig and dpkg-sig, which change the .deb itself:
+## "make the package non-deterministic since they embed the signatures into the package"
+## -- https://forums.whonix.org/t/end-to-end-signed-debs-debsign-debsig-and-dpkg-sig/3446/1
+pkg_enable_debsign() {
+   export make_use_debsign=true
+   export make_debsign_opts="-p ${derivative_maker_source_code_dir}/help-steps/sq-debsign-wrapper"
+}
+
 pkg_need_version_bump_and_pkg_build_and_reprepro_add() {
    repo_skip 'derivative-maker' || return 0
 
@@ -2888,6 +2891,10 @@ pkg_need_version_bump_and_pkg_build_and_reprepro_add() {
    fi
    if ! dry_run_or_run git ls-remote -- "${DM_SBOM_PACKAGES_PUSH_URL}" >/dev/null; then
       die 1 "SBOM repository '${DM_SBOM_PACKAGES_PUSH_URL}' is not reachable, refusing to build '${batch_current_package_reponame}'. Create it if it does not exist."
+   fi
+   pkg_enable_debsign
+   if ! dry_run_or_run genmkfile deb-sign-check; then
+      die 1 "Cannot sign packages, refusing to build '${batch_current_package_reponame}'."
    fi
 
    ## REMINDER: automatic README (re)generation is available but disabled.
@@ -2927,6 +2934,7 @@ pkg_only_build_all() {
 
    export make_lintian=true
    export make_use_cowbuilder=true
+   pkg_enable_debsign
    pkg_set_cross_build_platform_list
    dry_run_or_run genmkfile deb-pkg
 
