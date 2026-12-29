@@ -70,6 +70,10 @@ DM_GITHUB_MIRROR="${DM_GITHUB_MIRROR:-org-ai-assisted}"
 [ -v DM_PUSH_REMOTES_UNIVERSE ] || DM_PUSH_REMOTES_UNIVERSE=( github-kicksecure github-whonix "${DM_GITHUB_DEV}" "${DM_GITLAB_DEV}")
 [ -v DM_PUSH_BRANCHES_UNIVERSE ] || DM_PUSH_BRANCHES_UNIVERSE=( main master trixie )
 
+## Public repo for the source-level and per-.deb SBOMs. One for all projects,
+## because the local archive holds the packages of all of them.
+[ -v DM_SBOM_PACKAGES_PUSH_URL ] || DM_SBOM_PACKAGES_PUSH_URL='git@github.com:Kicksecure/dist-sbom-packages.git'
+
 ## The 'ai' branch isn't in the primary repos by design, so it has to be
 ## handled specially.
 [ -v DM_AI_PUSH_BRANCHES_UNIVERSE ] || DM_AI_PUSH_BRANCHES_UNIVERSE=( ai "${DM_PUSH_BRANCHES_UNIVERSE[@]}" )
@@ -2743,10 +2747,33 @@ pkg_need_version_bump_do() {
    return 0
 }
 
+## Args: <archive dir>
+## Push the current branch of the SBOM archive. Sends earlier commits too, if
+## their push failed.
+##
+## Called on the LHS of '||', where errexit is off: check every failure explicitly.
+internal_sbom_push() {
+   local archive_dir branch commit
+   archive_dir="$1"
+
+   cd -- "${archive_dir}" || return 1
+   git remote add github-kicksecure "${DM_SBOM_PACKAGES_PUSH_URL}" 2>/dev/null || true
+   git remote set-url github-kicksecure "${DM_SBOM_PACKAGES_PUSH_URL}" || return 1
+
+   branch="$(git symbolic-ref --short HEAD)" || return 1
+   commit="$(git rev-parse --verify --end-of-options "refs/heads/${branch}^{commit}")" || return 1
+   internal_git_verify_object commit "${commit}" || return 1
+
+   make_git_push_refspecs="${commit}:refs/heads/${branch}" \
+   make_git_push_remotes='github-kicksecure' \
+      genmkfile git-push-refspecs || return 1
+}
+
 ## Archive the source-level SBOM ('genmkfile sbom') and the per-.deb SBOMs
 ## (dm-sbom-archive, from the local reprepro repository) of the current repo in
-## one local git repo. Any failure aborts the build. Image SBOMs are archived by
-## dm-prepare-release, in a repo of their own.
+## one local git repo, then push it. Any failure aborts the build. Image SBOMs
+## are archived by dm-prepare-release, in a repo of their own that is not
+## pushed: they are published next to the image.
 pkg_sbom_archive() {
    local archive_dir repo_dir rc
 
@@ -2763,9 +2790,13 @@ pkg_sbom_archive() {
    dist_sbom_packages_dir="${archive_dir}" genmkfile sbom || rc=1
    ## Commits the source-level SBOM too, even if a per-.deb SBOM fails.
    "${MYDIR}/dm-sbom-archive" packages "${repo_dir}" "${archive_dir}" || rc=1
+   if [ "${rc}" -eq 0 ]; then
+      ## Subshell: a 'die' in it must not skip the recovery command below.
+      ( internal_sbom_push "${archive_dir}" ) || rc=1
+   fi
    if [ "${rc}" -ne 0 ]; then
       ## The version is already bumped, so rerunning the build skips this package.
-      die 1 "SBOM archive is incomplete for '${batch_current_package_reponame}', see above. After fixing the cause, run: ${0##*/} --no-batch --repo ${batch_current_package_reponame} pkg_sbom_archive -- then run 'genmkfile deb-cleanup' in that repository"
+      die 1 "SBOM archive is incomplete or not pushed for '${batch_current_package_reponame}', see above. After fixing the cause, run: ${0##*/} --no-batch --repo ${batch_current_package_reponame} pkg_sbom_archive -- then run 'genmkfile deb-cleanup' in that repository"
    fi
 }
 
@@ -2777,7 +2808,7 @@ pkg_sbom_archive() {
 ## * Pushes the changes to Git
 ## * Builds the package
 ## * Adds the built package to a reprepro repository
-## * Archives the source and package SBOMs
+## * Archives and pushes the source and package SBOMs
 ## * Cleans up after the build
 ##
 ## For non-package repos, tag and push.
@@ -2839,6 +2870,9 @@ pkg_need_version_bump_and_pkg_build_and_reprepro_add() {
    ## a Recommends, as it is not in Debian stable.
    if ! has debsbom; then
       die 1 "debsbom is not installed, refusing to build '${batch_current_package_reponame}' without an SBOM. Install it from Debian backports."
+   fi
+   if ! dry_run_or_run git ls-remote -- "${DM_SBOM_PACKAGES_PUSH_URL}" >/dev/null; then
+      die 1 "SBOM repository '${DM_SBOM_PACKAGES_PUSH_URL}' is not reachable, refusing to build '${batch_current_package_reponame}'. Create it if it does not exist."
    fi
 
    ## REMINDER: automatic README (re)generation is available but disabled.
