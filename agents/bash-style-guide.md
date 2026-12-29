@@ -961,6 +961,23 @@ back to plain `command -v`. The same exception applies to
 `pre-push-static` (dist-ai), which must run as a bare git hook
 without sourcing helper-scripts.
 
+**R-094: `systemd-detect-virt --chroot --quiet`, not `ischroot`.**
+
+    if systemd-detect-virt --chroot --quiet; then
+
+Why: `ischroot` of Debian trixie also reports a chroot in a session with
+its own mount namespace, such as one created by `pam_namespace`. Debian
+fixed that in debianutils 5.25: "ischroot returns 0 in unshare mode."
+([commit](https://salsa.debian.org/debian/debianutils/-/commit/dee0c9afd246f75e6b1bd8f3cea3cd97e8759285))
+The replacement does what is needed: "Detect whether invoked in a chroot(2)
+environment."
+([manual page](https://web.archive.org/web/20260615144257/https://manpages.debian.org/trixie/systemd/systemd-detect-virt.1.en.html))
+
+Call it as root. An ordinary user cannot read `/proc/1/root`, so for them
+it fails, which reads as "not a chroot". A package whose code calls it
+lists `systemd` in `Depends:`, because a missing command reads the same.
+Waiver: `## style-ok: allow-ischroot`.
+
 
 ## Workflow scripts
 
