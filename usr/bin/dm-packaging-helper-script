@@ -2753,7 +2753,7 @@ pkg_need_version_bump_do() {
 ##
 ## Called on the LHS of '||', where errexit is off: check every failure explicitly.
 internal_sbom_push() {
-   local archive_dir head_ref commit
+   local archive_dir head_ref commit foreign_commit
    archive_dir="$1"
 
    cd -- "${archive_dir}" || return 1
@@ -2765,6 +2765,15 @@ internal_sbom_push() {
    head_ref="$(git symbolic-ref HEAD)" || return 1
    commit="$(git rev-parse --verify --end-of-options "${head_ref}^{commit}")" || return 1
    internal_git_verify_object commit "${commit}" || return 1
+
+   ## The remote is public and gets the whole history, also files that a later
+   ## commit deleted.
+   foreign_commit="$(git log --full-history --max-count=1 --format=%H "${commit}" -- \
+      . ':(exclude,glob).gitignore' ':(exclude,glob)*.cdx.json')" || return 1
+   if [ -n "${foreign_commit}" ]; then
+      log error "Refusing to publish '${archive_dir}': commit '${foreign_commit}' contains files that are not SBOMs. To start a new archive, move this one away."
+      return 1
+   fi
 
    make_git_push_refspecs="${commit}:${head_ref}" \
    make_git_push_remotes='github-kicksecure' \
@@ -2791,7 +2800,9 @@ pkg_sbom_archive() {
    rc=0
    dist_sbom_packages_dir="${archive_dir}" dry_run_or_run genmkfile sbom || rc=1
    ## Commits the source-level SBOM too, even if a per-.deb SBOM fails.
-   dry_run_or_run "${MYDIR}/dm-sbom-archive" packages "${repo_dir}" "${archive_dir}" || rc=1
+   ## Sign, or fail to commit: a rerun would not replace an unsigned commit.
+   GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=true \
+      dry_run_or_run "${MYDIR}/dm-sbom-archive" packages "${repo_dir}" "${archive_dir}" || rc=1
    if [ "${rc}" -eq 0 ]; then
       ## Subshell: a 'die' in it must not skip the recovery command below.
       ( dry_run_or_run internal_sbom_push "${archive_dir}" ) || rc=1
