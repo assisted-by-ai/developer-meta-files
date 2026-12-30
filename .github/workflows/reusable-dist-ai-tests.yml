@@ -77,7 +77,9 @@ on:
         description: >-
           Ref of the calling repo to test. Empty (the default) tests the commit
           that triggered the run. A scheduled run always starts from the default
-          branch, so a scheduled caller sets 'ai' to test the live line.
+          branch, so a scheduled caller sets 'ai' to test the live line. Only 'ai'
+          is supported: the companion repos are still resolved from the triggering
+          branch, which gives 'ai' as well.
         required: false
         type: string
         default: ''
