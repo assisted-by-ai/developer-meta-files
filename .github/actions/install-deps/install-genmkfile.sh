@@ -46,7 +46,14 @@ readonly clone_dir
 readonly upstream_owner="${GENMKFILE_OWNER:-Kicksecure}"
 readonly upstream_url="https://github.com/${upstream_owner}/genmkfile.git"
 
-git clone --depth=1 --no-tags --branch=master -- "${upstream_url}" "${clone_dir}"
+## org-ai-assisted develops on 'ai'; the upstream orgs have no such branch.
+upstream_branch='master'
+if [ "${upstream_owner}" = 'org-ai-assisted' ]; then
+   upstream_branch='ai'
+fi
+readonly upstream_branch
+
+git clone --depth=1 --no-tags --branch="${upstream_branch}" -- "${upstream_url}" "${clone_dir}"
 cd -- "${clone_dir}"
 ## genmkfile deb-all-dep resolves build-deps by parsing debian/control with grep-dctrl
 ## (dctrl-tools), so that tool must exist BEFORE it runs. It is not preinstalled on the
