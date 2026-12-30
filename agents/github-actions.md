@@ -60,7 +60,7 @@ The scheme buys two properties:
 Eliminating per-repo duplication of action SHA pins and step
 bodies is the underlying win. Updating an action SHA on the
 reusable propagates to all consumers automatically (when consumers
-`@master`-track) or via one sha-bump PR per consumer (when
+`@ai`-track) or via one sha-bump PR per consumer (when
 consumers `@<sha>`-pin).
 
 ### Constraints to remember

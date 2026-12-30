@@ -7,7 +7,7 @@
 ## helper-scripts in one step. Inserts into any job's steps list:
 ##
 ##   - uses: actions/checkout@<sha>
-##   - uses: org-ai-assisted/developer-meta-files/.github/actions/install-deps@master
+##   - uses: org-ai-assisted/developer-meta-files/.github/actions/install-deps@ai
 ##     with:
 ##       apt-packages: 'safe-rm moreutils'
 ##       install-self: 'true'

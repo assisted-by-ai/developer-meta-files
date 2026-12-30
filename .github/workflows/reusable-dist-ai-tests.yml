@@ -73,6 +73,14 @@ on:
         required: false
         type: string
         default: ''
+      component-ref:
+        description: >-
+          Ref of the calling repo to test. Empty (the default) tests the commit
+          that triggered the run. A scheduled run always starts from the default
+          branch, so a scheduled caller sets 'ai' to test the live line.
+        required: false
+        type: string
+        default: ''
       timeout-minutes:
         description: 'Job wall-clock budget in minutes. Default 20 (the fast --core lane); the slower --fuzz lane needs more.'
         required: false
@@ -145,6 +153,7 @@ jobs:
         ## https://github.com/actions/checkout/releases/tag/v6.0.2
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ inputs.component-ref }}
           path: component
           persist-credentials: false
 
@@ -252,7 +261,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: secure-terminal/terminal-poc-corpus
-          ref: master
+          ref: ai
           path: terminal-poc-corpus
           persist-credentials: false
 
@@ -266,7 +275,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: org-ai-assisted/secure-terminal
-          ref: master
+          ref: ai
           path: secure-terminal
           persist-credentials: false
 
@@ -408,6 +417,7 @@ jobs:
         ## from this checkout. Harmless when unused.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ inputs.component-ref }}
           path: component
           persist-credentials: false
 
@@ -475,6 +485,7 @@ jobs:
         ## https://github.com/actions/checkout/releases/tag/v6.0.2
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ inputs.component-ref }}
           path: component
           persist-credentials: false
 
