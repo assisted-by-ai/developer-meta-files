@@ -2787,7 +2787,7 @@ pkg_sbom_archive() {
    [ -f debian/control ] || return 0
 
    archive_dir="${dist_sbom_packages_dir:-${HOME}/sourcesown/dist-sbom-packages}"
-   repo_dir="${dist_apt_repository_folder:-${local_apt_repository_base:-/srv/derivative-maker${dist_build_slot:+/${dist_build_slot}}}/aptrepo_local/${batch_current_project_name,,}}"
+   repo_dir="${dist_apt_repository_folder:-${local_apt_repository_base:-/srv/derivative-maker/$(id --user --name)${dist_build_slot:+/${dist_build_slot}}}/aptrepo_local/${batch_current_project_name,,}}"
 
    ## Set here too, because this function also runs on its own, see below.
    pkg_set_cross_build_platform_list
